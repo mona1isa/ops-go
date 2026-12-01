@@ -6,7 +6,7 @@
 
 ## P0 - 核心运维能力缺失
 
-### 1. 监控告警系统（后端闭环，前端面板与通知渠道已完成，告警增强待补）
+### 1. 监控告警系统（后端闭环，前端面板与通知渠道、多条件组合告警均已完成）
 
 - [x] 主机指标采集（CPU/内存/磁盘/网络流量，通过 SSH 执行采集脚本或 Agent）
   - 已实现：`ops-go/services/monitor/collector_service.go` + `datasource/assets/collect.sh`（SSH 下发采集脚本），模型 `models/ops_monitor_target.go`，`main.go` 启动采集协程
@@ -15,9 +15,9 @@
 - [x] 实时监控面板（Grafana 集成或自研 ECharts 面板）
   - 后端查询 API：`controllers/monitor/monitor_controllers.go`（metrics/status|overview|hosts|instant|range）、`services/monitor/metric_service.go`
   - 已实现（自研面板）：前端 `ops-go-ui/src/views/monitor/` 下 dashboard/target/rule/event/channel 五个页面 + `src/api/monitor/index.ts`；菜单种子 `services/monitor/menu_seed.go` 组件路径已对齐；已通过 `npm run build` 部署到 `/var/www/ops/web`（nginx :1080）
-- [~] 告警规则引擎（阈值告警、趋势告警、多条件组合）
+- [x] 告警规则引擎（阈值告警、趋势告警、多条件组合）
   - 已实现：阈值+比较符+持续时长（ForSec）+PromQL（`services/monitor/alert_evaluator.go`、`models/ops_monitor_rule.go`）
-  - 缺口：多条件组合告警
+  - 已实现（2026-12-01）：多条件组合告警——独立 `ops_monitor_group_rule` 规则表引用多条普通规则，按 AND/OR 按主机聚合；`alert_evaluator.go` 抽出 `queryHits` 并复用统一事件状态机（独立指纹空间，查询失败主机不误判恢复）；服务层 `services/monitor/group_rule_service.go`、Controller/路由 `/api/monitor/group-rule/*`、前端 `ops-go-ui/src/views/monitor/groupRule/`（含试算），菜单种子与单测齐全。普通告警路径零改动。
 - [x] 告警通知渠道（邮件、钉钉、企业微信、飞书、Webhook）
   - 已实现（2026-10-20）：Webhook（`services/monitor/webhook/notifier.go`，HMAC 签名、重试、`ops_monitor_notify_log` 落库）
   - 钉钉/企业微信/飞书机器人：`services/monitor/robot/robot.go`（markdown/卡片消息、钉钉 timestamp+sign 加签、飞书 X-Lark-Signature 签名、响应体 errcode/code 业务码判定、官方域名白名单防 SSRF、禁止重定向、每次重试重新签名）；渠道复用 `url`=机器人地址、`secret`=加签密钥（企微不使用）
@@ -263,9 +263,9 @@
 
 > 当前项目最核心的缺口是 **监控告警** 和 **日志中心** —— 这是运维平台的基础设施，没有可观测性就无法形成闭环。建议优先从这两个方向入手。
 >
-> 进度更新（2026-10-20）：通知渠道扩展已完成（邮件/钉钉/企业微信/飞书，后端 `services/monitor/robot|mail/` + 前端渠道页按类型渲染，单测通过；机器人真机验证与邮件配置待生产接入）。第一阶段仅剩 **告警增强**（多条件组合、告警升级策略）一项监控侧缺口。
+> 进度更新（2026-10-20）：通知渠道扩展已完成（邮件/钉钉/企业微信/飞书，后端 `services/monitor/robot|mail/` + 前端渠道页按类型渲染，单测通过；机器人真机验证与邮件配置待生产接入）。第一阶段仅剩 **告警增强**（多条件组合、告警升级策略）一项监控侧缺口。（2026-12-01 补记：多条件组合告警已完成，升级策略仍决定暂不实施。）
 >
-> 数据库初始化：`ops-go/sql/ops-go.sql` 为从运行库导出的全量 DDL（40 张表，含 CREATE DATABASE，供全新环境一键执行；含 DROP TABLE，勿在已有数据环境执行）。表结构变更后用 `cd ops-go && go run ./cmd/sqldump > sql/ops-go.sql` 重新生成（工具在 `ops-go/cmd/sqldump/`）；但 cmd/sqldump 只认 MySQL DSN，线上已切 PG，所以 PG 侧用 `go run ./cmd/pgdump -pg "<PG DSN>" > sql/ops-go-pg.sql` 重生成，MySQL 快照的新表需手写补入。
+> 数据库初始化：`ops-go/sql/ops-go.sql` 为从运行库导出的全量 DDL（40 张表，含 CREATE DATABASE，供全新环境一键执行；含 DROP TABLE，勿在已有数据环境执行）。表结构变更后用 `cd ops-go && go run ./cmd/sqldump > sql/ops-go.sql` 重新生成（工具在 `ops-go/cmd/sqldump/`）；但 cmd/sqldump 只认 MySQL DSN，线上已切 PG，所以 PG 侧用 `go run ./cmd/pgdump -pg "<PG DSN>" > sql/ops-go-pg.sql` 重生成，MySQL 快照的新表需手写补入。（2026-12-01 待办：`sql/ops-go-pg.sql` 尚未包含组合告警新增的 `ops_monitor_group_rule` 表与 `ops_monitor_alert_event.group_rule_id` 列，需连运行库重生成 PG 快照；全新环境靠应用启动 AutoMigrate 建表不受影响。）
 >
 > 运维配套（2026-10-22）：运行日志 `ops-go/logs/ops-go.log` 已改为按天切割，配置模板 `ops-go/deploy/logrotate-ops-go`（安装到 `/etc/logrotate.d/ops-go`，由 logrotate.timer 每天 00:00 触发）。因服务是 `nohup >> ops-go.log` 启动、进程持有同一 fd，必须使用 `copytruncate`；保留 30 份，历史文件为 `ops-go.log-YYYYMMDD`，次日自动 gzip。已于运行中的进程上强制验证一次：切割后新日志仍写入同一文件。
 
@@ -277,10 +277,11 @@
 2. [x] **`{{instance}}` 占位符展开（方案 A：按主机多查询合并）** —— 原 `services/monitor/alert_evaluator.go:117` 把 PromQL 原样发给 Prometheus，按提示写的规则永不触发，试算也误导性返回 0 序列。修复：新建 `services/monitor/placeholder.go`，从 `ops_monitor_target` 读取启用主机 IP 去重排序后展开为多条表达式；评估器合并样本，单台查询失败不误判该主机恢复；`RuleService.Test()` 同步展开；新增 `placeholder_test.go` 单测。
 3. [x] **高危指令管理菜单权限** —— 原页面菜单 `sys_menu.id=160` 无 `request_url`、授权角色数为 0，`/api/dangerousCommand/*` 6 个接口中只有 `blockLog/list` 有策略。修复：新建 `services/instance/dangerous_command_menu_seed.go`，6 个接口全部补齐 `RequestUrl/RequestMethod`，存量菜单回填并去重授权管理员。
 4. [x] **前置：Casbin matcher 升级 `keyMatch2`** —— `config/casbin_rbac.conf:14` 由 `r.obj == p.obj` 改为 `keyMatch2(r.obj, p.obj)`，否则 `/rm/:id` 策略运行时永远匹配不上 `/rm/5`。已核查全部策略路径无正则元字符，并新增 `models/casbin_handler_test.go:41` 回归测试。
+5. [x] **多条件组合告警（2026-12-01）** —— 独立 `ops_monitor_group_rule` 表（AND/OR 按主机聚合子规则命中），`alert_evaluator.go` 抽出 `alertRuleView` + `queryRuleSamples` 复用原状态机、组合事件用独立指纹空间；新增 `GroupRuleService`、Controller/路由 `/api/monitor/group-rule/*`、前端 `views/monitor/groupRule/`（含试算），菜单种子 + 7 个单测齐全；`go build ./...`、`go test ./...`、`npm run build` 全绿。普通告警路径零改动。
 
 ### 下一轮候选（2026-12-01 更新）
 
-1. **告警增强——多条件组合告警** —— 第 1 节剩下的唯一监控侧缺口；升级策略（escalation）已于 2026-10-23 决定暂不实施。
+1. ~~告警增强——多条件组合告警~~ —— 已于 2026-12-01 完成，见上方第 5 项；升级策略（escalation）已于 2026-10-23 决定暂不实施。
 
 之后再从这些里选（均已实测为完全未实现，grep 全仓无命中）：资产自动发现（`services/cmdb/ipam_service.go:149-207` 的 Usage 是纯 CIDR 台账算术，无 ICMP/端口/ARP/SNMP 探测）、工单/审批（注意 `ops-go-ui/src/views/pages/workflow/index.vue` 是 vue-next-admin 自带的 jsPlumb 演示页，零 `/api` 调用，不是半成品引擎）、站内消息通知中心（无 `sys_message`/inbox）、数据库运维（无 DB 模块）、报表/PDF 导出（`views/logs/query/index.vue:542-555` 的 CSV 是前端 Blob，go.mod 无 PDF 库）。
 

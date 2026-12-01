@@ -14,12 +14,14 @@ const (
 	AlertSourceMonitor = "monitor" // 指标告警
 	AlertSourceLog     = "log"     // 日志告警
 	AlertSourceCert    = "cert"    // 证书/域名到期告警
+	AlertSourceGroup   = "group"   // 多条件组合告警
 )
 
 // OpsMonitorAlertEvent 告警事件记录
 type OpsMonitorAlertEvent struct {
 	ID           uint64     `gorm:"primaryKey;autoIncrement" json:"id"`
 	RuleId       int        `gorm:"index;not null;comment:规则ID" json:"ruleId"`
+	GroupRuleId  int        `gorm:"index;default:0;comment:组合规则ID（0 表示普通规则触发）" json:"groupRuleId"`
 	RuleName     string     `gorm:"type:varchar(128);comment:规则名称（快照）" json:"ruleName"`
 	Fingerprint  string     `gorm:"type:varchar(64);index;not null;comment:序列指纹（规则ID+标签集）" json:"fingerprint"`
 	InstanceIp   string     `gorm:"type:varchar(32);comment:触发主机IP" json:"instanceIp"`

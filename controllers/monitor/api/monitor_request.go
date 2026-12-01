@@ -90,6 +90,49 @@ type RuleTestRequest struct {
 	Threshold float64 `json:"threshold"`
 }
 
+// GroupRulePageRequest 组合告警规则分页查询
+type GroupRulePageRequest struct {
+	MonitorPageRequest
+	Name    string `json:"name"`
+	Logic   string `json:"logic"`
+	Muted   string `json:"muted"`
+	Enabled string `json:"enabled"`
+}
+
+// GroupRuleRequest 组合告警规则新增/编辑
+type GroupRuleRequest struct {
+	Id          int    `json:"id"`
+	Name        string `json:"name" binding:"required"`
+	Logic       string `json:"logic" binding:"required"`
+	RuleIds     string `json:"ruleIds" binding:"required"`
+	Severity    int8   `json:"severity"`
+	ForSec      int    `json:"forSec"`
+	CooldownSec int    `json:"cooldownSec"`
+	Muted       string `json:"muted"`
+	ChannelIds  string `json:"channelIds"`
+	Enabled     string `json:"enabled"`
+	Remark      string `json:"remark"`
+}
+
+// GroupRuleIdRequest 组合规则删除/启停
+type GroupRuleIdRequest struct {
+	Id      int    `json:"id" binding:"required"`
+	Enabled string `json:"enabled"`
+}
+
+// GroupRuleSilenceRequest 组合规则静默
+type GroupRuleSilenceRequest struct {
+	Id       int   `json:"id" binding:"required"`
+	Seconds  int64 `json:"seconds"`
+	Disabled bool  `json:"disabled"`
+}
+
+// GroupRuleTestRequest 组合规则试算
+type GroupRuleTestRequest struct {
+	Logic   string `json:"logic" binding:"required"`
+	RuleIds []int  `json:"ruleIds" binding:"required"`
+}
+
 // EventPageRequest 告警事件分页查询
 type EventPageRequest struct {
 	MonitorPageRequest

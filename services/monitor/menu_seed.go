@@ -47,6 +47,14 @@ var monitorMenuSeeds = []monitorMenuSeed{
 	{Name: "告警静默", ParentKey: "rule", OrderNum: 5, Type: "F", Perms: "monitor:rule:silence", RequestUrl: "/api/monitor/rule/silence", RequestMethod: "POST"},
 	{Name: "规则试算", ParentKey: "rule", OrderNum: 6, Type: "F", Perms: "monitor:rule:test", RequestUrl: "/api/monitor/rule/test", RequestMethod: "POST"},
 
+	{Name: "组合告警规则", Key: "groupRule", ParentKey: "monitor", OrderNum: 6, Path: "/monitor/groupRule", Component: "monitor/groupRule/index", Type: "C", Icon: "ele-Connection", Perms: "monitor:groupRule:list", RequestUrl: "/api/monitor/group-rule/page", RequestMethod: "POST"},
+	{Name: "新增组合告警规则", ParentKey: "groupRule", OrderNum: 1, Type: "F", Perms: "monitor:groupRule:add", RequestUrl: "/api/monitor/group-rule/add", RequestMethod: "POST"},
+	{Name: "编辑组合告警规则", ParentKey: "groupRule", OrderNum: 2, Type: "F", Perms: "monitor:groupRule:edit", RequestUrl: "/api/monitor/group-rule/edit", RequestMethod: "POST"},
+	{Name: "删除组合告警规则", ParentKey: "groupRule", OrderNum: 3, Type: "F", Perms: "monitor:groupRule:delete", RequestUrl: "/api/monitor/group-rule/delete", RequestMethod: "POST"},
+	{Name: "启停组合告警规则", ParentKey: "groupRule", OrderNum: 4, Type: "F", Perms: "monitor:groupRule:toggle", RequestUrl: "/api/monitor/group-rule/toggle", RequestMethod: "POST"},
+	{Name: "组合告警静默", ParentKey: "groupRule", OrderNum: 5, Type: "F", Perms: "monitor:groupRule:silence", RequestUrl: "/api/monitor/group-rule/silence", RequestMethod: "POST"},
+	{Name: "组合规则试算", ParentKey: "groupRule", OrderNum: 6, Type: "F", Perms: "monitor:groupRule:test", RequestUrl: "/api/monitor/group-rule/test", RequestMethod: "POST"},
+
 	{Name: "告警事件", Key: "event", ParentKey: "monitor", OrderNum: 4, Path: "/monitor/event", Component: "monitor/event/index", Type: "C", Icon: "ele-Warning", Perms: "monitor:event:list", RequestUrl: "/api/monitor/event/page", RequestMethod: "POST"},
 	{Name: "告警事件详情", ParentKey: "event", OrderNum: 1, Type: "F", Perms: "monitor:event:detail", RequestUrl: "/api/monitor/event/detail", RequestMethod: "POST"},
 	{Name: "处理告警事件", ParentKey: "event", OrderNum: 2, Type: "F", Perms: "monitor:event:ack", RequestUrl: "/api/monitor/event/ack", RequestMethod: "POST"},

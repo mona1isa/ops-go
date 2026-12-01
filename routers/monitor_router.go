@@ -13,6 +13,7 @@ type MonitorRouter struct{}
 func (*MonitorRouter) Setup(r *gin.RouterGroup) {
 	target := monitor.TargetController{}
 	rule := monitor.RuleController{}
+	groupRule := monitor.GroupRuleController{}
 	event := monitor.EventController{}
 	channel := monitor.ChannelController{}
 	metrics := monitor.MetricsController{}
@@ -35,6 +36,14 @@ func (*MonitorRouter) Setup(r *gin.RouterGroup) {
 		group.POST("/rule/toggle", rule.ToggleHandler)
 		group.POST("/rule/silence", rule.SilenceHandler)
 		group.POST("/rule/test", rule.TestHandler)
+
+		group.POST("/group-rule/page", groupRule.PageHandler)
+		group.POST("/group-rule/add", groupRule.AddHandler)
+		group.POST("/group-rule/edit", groupRule.EditHandler)
+		group.POST("/group-rule/delete", groupRule.DeleteHandler)
+		group.POST("/group-rule/toggle", groupRule.ToggleHandler)
+		group.POST("/group-rule/silence", groupRule.SilenceHandler)
+		group.POST("/group-rule/test", groupRule.TestHandler)
 
 		group.POST("/event/page", event.PageHandler)
 		group.POST("/event/detail", event.DetailHandler)

@@ -164,6 +164,156 @@ func buildRule(request *api.RuleRequest, userId string) *models.OpsMonitorRule {
 	}
 }
 
+// GroupRuleController 组合告警规则管理
+type GroupRuleController struct {
+	controllers.BaseController
+}
+
+// PageHandler 分页查询组合告警规则
+func (c *GroupRuleController) PageHandler(ctx *gin.Context) {
+	request := api.GroupRulePageRequest{}
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		c.Failure(ctx, http.StatusBadRequest, err.Error())
+		return
+	}
+	pageNum, pageSize := normalizePage(request.PageNum, request.PageSize)
+
+	service := monitorService.GroupRuleService{}
+	result, err := service.List(pageNum, pageSize, monitorService.GroupRuleFilter{
+		Name:    request.Name,
+		Logic:   request.Logic,
+		Muted:   request.Muted,
+		Enabled: request.Enabled,
+	})
+	if err != nil {
+		c.Failure(ctx, http.StatusInternalServerError, err.Error())
+		return
+	}
+	c.PageSuccess(ctx, result.Data, result.Total, result.TotalPage, result.PageNum, result.PageSize)
+}
+
+// AddHandler 新增组合告警规则
+func (c *GroupRuleController) AddHandler(ctx *gin.Context) {
+	request := api.GroupRuleRequest{}
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		c.Failure(ctx, http.StatusBadRequest, "参数不合法：名称、逻辑与子规则不能为空")
+		return
+	}
+	userId := c.GetUserId(ctx)
+	rule := buildGroupRule(&request, userId)
+
+	service := monitorService.GroupRuleService{}
+	if err := service.Add(rule); err != nil {
+		c.Failure(ctx, http.StatusInternalServerError, err.Error())
+		return
+	}
+	c.JustSuccess(ctx)
+}
+
+// EditHandler 编辑组合告警规则
+func (c *GroupRuleController) EditHandler(ctx *gin.Context) {
+	request := api.GroupRuleRequest{}
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		c.Failure(ctx, http.StatusBadRequest, "参数不合法：名称、逻辑与子规则不能为空")
+		return
+	}
+	if request.Id <= 0 {
+		c.Failure(ctx, http.StatusBadRequest, "参数不合法：缺少组合规则ID")
+		return
+	}
+	userId := c.GetUserId(ctx)
+	rule := buildGroupRule(&request, userId)
+	rule.ID = request.Id
+
+	service := monitorService.GroupRuleService{}
+	if err := service.Edit(rule); err != nil {
+		c.Failure(ctx, http.StatusInternalServerError, err.Error())
+		return
+	}
+	c.JustSuccess(ctx)
+}
+
+// DeleteHandler 删除组合告警规则
+func (c *GroupRuleController) DeleteHandler(ctx *gin.Context) {
+	request := api.GroupRuleIdRequest{}
+	if err := ctx.ShouldBindJSON(&request); err != nil || request.Id <= 0 {
+		c.Failure(ctx, http.StatusBadRequest, "参数不合法：缺少组合规则ID")
+		return
+	}
+	service := monitorService.GroupRuleService{}
+	if err := service.Delete(request.Id); err != nil {
+		c.Failure(ctx, http.StatusInternalServerError, err.Error())
+		return
+	}
+	c.JustSuccess(ctx)
+}
+
+// ToggleHandler 启停组合告警规则
+func (c *GroupRuleController) ToggleHandler(ctx *gin.Context) {
+	request := api.GroupRuleIdRequest{}
+	if err := ctx.ShouldBindJSON(&request); err != nil || request.Id <= 0 {
+		c.Failure(ctx, http.StatusBadRequest, "参数不合法：缺少组合规则ID")
+		return
+	}
+	service := monitorService.GroupRuleService{}
+	if err := service.Toggle(request.Id, request.Enabled); err != nil {
+		c.Failure(ctx, http.StatusInternalServerError, err.Error())
+		return
+	}
+	c.JustSuccess(ctx)
+}
+
+// SilenceHandler 设置组合规则静默
+func (c *GroupRuleController) SilenceHandler(ctx *gin.Context) {
+	request := api.GroupRuleSilenceRequest{}
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		c.Failure(ctx, http.StatusBadRequest, "参数不合法：缺少组合规则ID")
+		return
+	}
+	seconds := request.Seconds
+	if request.Disabled {
+		seconds = 0
+	}
+	service := monitorService.GroupRuleService{}
+	if err := service.Silence(request.Id, seconds); err != nil {
+		c.Failure(ctx, http.StatusInternalServerError, err.Error())
+		return
+	}
+	c.JustSuccess(ctx)
+}
+
+// TestHandler 组合规则试算，即时查询数据源但不产生事件与通知
+func (c *GroupRuleController) TestHandler(ctx *gin.Context) {
+	request := api.GroupRuleTestRequest{}
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		c.Failure(ctx, http.StatusBadRequest, "参数不合法：缺少组合逻辑或子规则")
+		return
+	}
+	service := monitorService.GroupRuleService{}
+	result, err := service.Test(request.Logic, request.RuleIds)
+	if err != nil {
+		c.Failure(ctx, http.StatusInternalServerError, err.Error())
+		return
+	}
+	c.Success(ctx, result)
+}
+
+func buildGroupRule(request *api.GroupRuleRequest, userId string) *models.OpsMonitorGroupRule {
+	return &models.OpsMonitorGroupRule{
+		Name:         request.Name,
+		Logic:        request.Logic,
+		RuleIds:      request.RuleIds,
+		Severity:     request.Severity,
+		ForSec:       request.ForSec,
+		CooldownSec:  request.CooldownSec,
+		Muted:        request.Muted,
+		ChannelIds:   request.ChannelIds,
+		Enabled:      request.Enabled,
+		SilenceUntil: 0,
+		Base:         models.Base{Remark: request.Remark, CreateBy: userId, UpdateBy: userId},
+	}
+}
+
 // EventController 告警事件查询与处理
 type EventController struct {
 	controllers.BaseController

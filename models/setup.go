@@ -103,6 +103,7 @@ func MigrateTables() []interface{} {
 		&OpsScript{},
 		&OpsMonitorTarget{},
 		&OpsMonitorRule{},
+		&OpsMonitorGroupRule{},
 		&OpsMonitorAlertEvent{},
 		&OpsMonitorNotifyChannel{},
 		&OpsMonitorNotifyLog{},
