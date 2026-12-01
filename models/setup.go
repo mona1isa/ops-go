@@ -118,6 +118,8 @@ func MigrateTables() []interface{} {
 		&OpsAssetDiscoveryTask{},
 		&OpsAssetDiscoveryResult{},
 		&OpsCertAlertRule{},
+		&OpsCertIssueTask{},
+		&OpsCertDeployTask{},
 		&OpsDbInstance{},
 		&OpsDbQueryLog{},
 		&OpsDbBackupPolicy{},

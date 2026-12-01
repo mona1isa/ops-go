@@ -194,8 +194,9 @@
 ### 12. SSL 证书管理
 
 - [x] 证书到期监控与告警（2026-10-23）：扫描 CMDB 资产 `expired_at` 的定时评估器 `services/cmdb/cert_alert_evaluator.go`（间隔 `CERT_ALERT_INTERVAL` 秒，默认 3600；命中/重通知/恢复状态机复用日志告警范式，事件写入共享表 `ops_monitor_alert_event` 按 `source=cert` 区分，指纹 `cert|规则ID|资产ID` 去重，已过期一律升级为紧急）。规则模型 `models/ops_cert_alert_rule.go`（表 `ops_cert_alert_rule`，`MigrateTables` 已登记，重启后 AutoMigrate 建表），CRUD+预览服务 `services/cmdb/cert_alert_service.go`（`ExpiringAssets` 到期概览、`daysUntil` 按日历天计算剩余/已过期天数）。分层：控制器 `controllers/cmdb/cert_alert_controller.go`、请求体 `controllers/cmdb/api/cert_alert_request.go`、路由 `routers/cmdb_router.go`（`/api/cmdb/cert/rule/*`、`/cert/expiring`、`/cert/events` 全静态 POST）。评估器在 `main.go` 于 `NewCertAlertEvaluator().Start()` 后台启动。前端页面 `ops-go-ui/src/views/cmdb/certAlert/`（index.vue 三页签：到期概览 / 告警规则 CRUD+静默 / 告警事件；dialog.vue 规则新增编辑，渠道下拉复用 `getChannelOptions`、模型多选复用 `cmdb/asset/schema`），API 层 `ops-go-ui/src/api/cmdb/index.ts`，类型 `types/views.d.ts`（RowCmdbCertRuleType/RowCmdbCertExpiringType），菜单种子 `services/cmdb/menu_seed.go`（页面 `cmdb:cert:view` + 按钮 `cmdb:cert:rule:*`、`cmdb:cert:events`）。DDL 快照已手工补入 `sql/ops-go.sql`、`sql/ops-go-pg.sql`（40→41 张表）。单测 `services/cmdb/cert_alert_test.go`（7 项纯函数用例全部通过，`go build ./...`、`go vet` 干净，前端 `vite build` 通过）。真机验证待重启后端 + 部署前端后进行（需真实 admin 凭证在资产上填到期时间）。
-- [ ] 证书自动续签（Let's Encrypt / ACME）
-- [ ] 证书部署分发
+- [x] 证书到期前 7 天提醒（2026-12-01）：现有 `WarningDays` 规则已支持，前端规则弹窗增加「设为 7 天」快捷键与"避免与 30 天规则重复通知"说明；评估器与通知链路零改动。
+- [x] 证书自动签发 / 续期（Let's Encrypt / ACME，2026-12-01）：引入 `github.com/go-acme/lego/v4 v4.35.2`，DNS-01 挑战支持 Cloudflare / 阿里云（凭证只从环境变量读取：`CLOUDFLARE_DNS_API_TOKEN` / `ALICLOUD_ACCESS_KEY`+`ALICLOUD_SECRET_KEY`，不入库不下发）；`services/cmdb/cert_acme_service.go` 后台 goroutine 签发，PEM 以 0600 落 `certs/issue-<id>/`，任务表只存相对路径与有效期，可选同步创建 SSL 资产（`source=acme`，PEM 文本绝不写入资产 Attrs）；`RenewIfNeeded` 剩余 ≤30 天触发重签。模型 `ops_cert_issue_task`、路由 `/api/cmdb/cert/issue/*`、菜单按钮 4 个、单测（域名校验/PEM 有效期解析）。
+- [x] 证书部署分发（2026-12-01）：`services/cmdb/cert_deploy_service.go` 生成预览命令（路径 shell 转义、reload 命令白名单），用户确认后两次 `ExecuteOnHost` 上传 cert/key（TaskTypeFile）+ 执行白名单重载命令（TaskTypeCommand）；乐观锁防重复确认，错误脱敏，私钥内容绝不出现在 API 或资产 Attrs。模型 `ops_cert_deploy_task`、路由 `/api/cmdb/cert/deploy/*`、菜单按钮 4 个、单测（命令转义/白名单）。前端 `views/cmdb/certAlert/` 新增「证书签发」「部署记录」两页签与预览确认弹窗。
 
 ---
 

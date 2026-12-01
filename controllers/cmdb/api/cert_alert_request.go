@@ -46,3 +46,41 @@ type CertExpiringRequest struct {
 	ModelTypes  string `json:"modelTypes"`
 	WarningDays int    `json:"warningDays"`
 }
+
+// CertIssueCreateRequest ACME 证书签发
+type CertIssueCreateRequest struct {
+	Domains  string `json:"domains" binding:"required"`
+	Provider string `json:"provider" binding:"required"`
+	Email    string `json:"email"`
+}
+
+// CertIssuePageRequest 签发任务分页
+type CertIssuePageRequest struct {
+	CmdbPageRequest
+}
+
+// CertIssueIdRequest 签发任务详情/续期
+type CertIssueIdRequest struct {
+	Id int `json:"id" binding:"required"`
+}
+
+// CertDeployPreviewRequest 证书部署预览
+type CertDeployPreviewRequest struct {
+	AssetId        int    `json:"assetId" binding:"required"`
+	InstanceId     int    `json:"instanceId" binding:"required"`
+	CertPath       string `json:"certPath" binding:"required"`
+	KeyPath        string `json:"keyPath" binding:"required"`
+	RemoteCertPath string `json:"remoteCertPath" binding:"required"`
+	RemoteKeyPath  string `json:"remoteKeyPath" binding:"required"`
+	ReloadCommand  string `json:"reloadCommand"`
+}
+
+// CertDeployConfirmRequest 证书部署确认
+type CertDeployConfirmRequest struct {
+	Id int `json:"id" binding:"required"`
+}
+
+// CertDeployPageRequest 部署任务分页
+type CertDeployPageRequest struct {
+	CmdbPageRequest
+}
