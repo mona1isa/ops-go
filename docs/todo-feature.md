@@ -125,8 +125,9 @@
 
 ### 6. 资产管理 (CMDB)（已实现，自动发现除外）
 
-- [ ] 资产自动发现（SNMP / Cloud API / Agent 上报）
-  - 缺口：未实现；本期采用「手动录入 + 一键从纳管主机（ops_instance）导入为服务器资产」（`services/cmdb/asset_service.go` ImportFromInstances）。SNMP/Cloud API 自动发现需独立立项
+- [~] 资产自动发现（SSH / 网段扫描 / SNMP 已实现；Cloud API 同步仍待办）
+  - 已实现（2026-12-01）：`models/ops_asset_discovery_{task,result}.go` 两表 + `services/cmdb/discovery_*.go`：SSH 指纹采集（复用 `instance.ExecuteOnHost` + `OpsInstanceKey→OpsKey` 凭证）、网段 ICMP/端口扫描（复用 `services/instance/ipscan.go` 导出的 `ParseCIDR/ParseRange/CheckPort`，无 raw socket 权限时降级 TCP）、SNMP v2c（gosnmp v1.36，sysDescr/sysName/sysObjectID 推模型类型，community 经 `maskDiscoveryConfig` 掩码不下发）。后台任务 + 前端轮询，结果**仅预览不自动入库**，用户「导入选中」才写 CMDB（复用去重与 `writeChangeLog`，`source=discovery`）。Controller/路由 `/api/cmdb/discovery/*` 6 个静态 POST，菜单种子「资产发现」页面 + 5 按钮，前端 `views/cmdb/discovery/`，`discovery_test.go` 7 项纯函数单测通过。
+  - 缺口：云 API 同步（阿里云/腾讯云 SDK + AccessKey 凭证配置）未在本次范围；ICMP 需 raw socket 权限，降级模式仅做 TCP 端口探测
 - [~] 资产模型自定义（服务器、网络设备、数据库、中间件、域名、SSL证书等）
   - 已实现：预置固定六类模型（`models/ops_cmdb_asset.go` CmdbModelTypes），每类固定属性字段 schema 在前端 `src/views/cmdb/asset/schema.ts`，属性以 JSON 字符串存入 `attrs` 列
   - 缺口：不支持用户自定义模型/字段（无 EAV）
@@ -145,12 +146,17 @@
 
 > CMDB 公共实现：模型 `ops-go/models/ops_cmdb_*.go`（6 表，AutoMigrate）；服务 `ops-go/services/cmdb/`；控制器/路由 `ops-go/controllers/cmdb/` + `routers/cmdb_router.go`（静态 POST，id 走请求体）；菜单种子 `services/cmdb/menu_seed.go`（资产管理→资产台账/资产拓扑/标签管理/IP管理，权限 `cmdb:*`）；前端 API `ops-go-ui/src/api/cmdb/index.ts`、页面 `src/views/cmdb/`、类型 `src/types/views.d.ts` RowCmdb* 系列
 
-### 7. 数据库运维
+### 7. 数据库运维（两增量均已完成：实例管理 + SQL 执行 + 备份恢复 + 监控）
 
-- [ ] 数据库实例管理（MySQL/PostgreSQL/Redis/MongoDB）
-- [ ] SQL 执行平台（在线查询、SQL 审核、慢查询分析）
-- [ ] 数据库备份与恢复（定时备份、备份验证、恢复演练）
-- [ ] 数据库监控（连接数、QPS、慢查询、主从状态）
+- [x] 数据库实例管理（MySQL/PostgreSQL/Redis；MongoDB 因无驱动暂不支持）
+  - 已实现（2026-12-01）：`models/ops_db_instance.go`（密码字段 `json:"-"`）、`services/database/db_instance_service.go`（CRUD/加密/防二次加密/连通性测试并更新状态）、Controller/路由 `/api/database/instance/*`、前端 `views/database/instance/`（CRUD + 测试连接按钮）
+- [x] SQL 执行平台（在线查询、SQL 审核）
+  - 已实现（2026-12-01）：`services/database/sql_guard.go`（只读优先：拒绝写关键字含数据修改型 CTE、单语句、危险片段、LIMIT 钳制 1000 行、Redis 命令白名单）、`db_query_service.go`（按类型执行 MySQL/PostgreSQL/Redis、20s 超时、单元格截断、每次执行含被拒尝试均写 `ops_db_query_log` 审计）、Controller 用 `GetUserPerms` 对写操作二次校验（超管 id=1 放行）、前端 `views/database/query/`（Codemirror SQL 编辑器 + 结果表 + 执行历史）
+  - 缺口：无（慢查询累计已在第 7 节监控增量覆盖）
+- [x] 数据库备份与恢复（2026-12-01 第二增量）
+  - 已实现：`models/ops_db_backup_policy.go` / `ops_db_backup_record.go`，`services/database/backup_service.go`（策略 CRUD + ticker 调度 + 逻辑导出：MySQL/PG `SELECT` 生成 INSERT、Redis `SCAN`+`DUMP` 生成 RESTORE，gzip 落 `backups/database/`、过期清理、下载路径穿越校验）；恢复只做**预览**（解析备份文件前 4000 字符），不提供一键恢复，避免危险操作。Controller/路由 `/api/database/backup/*`、前端 `views/database/backup/`（策略/记录/恢复预览）
+- [x] 数据库监控（2026-12-01 第二增量）
+  - 已实现：`models/ops_db_metric.go`，`services/database/monitor_service.go`（ticker 默认 60s，`DB_MONITOR_INTERVAL` 可配；MySQL `SHOW GLOBAL STATUS`+`SHOW SLAVE/REPLICA STATUS`，PG `pg_stat_activity`/`pg_stat_database`/`pg_stat_statements`/`pg_is_in_recovery`，Redis `INFO`；累计值做差算 QPS，连接数/慢查询/主从延迟落历史表），Controller/路由 `/api/database/monitor/{current,history}`，前端 `views/database/monitor/`（ECharts 趋势 + 当前值面板）
 
 ---
 
@@ -283,7 +289,7 @@
 
 1. ~~告警增强——多条件组合告警~~ —— 已于 2026-12-01 完成，见上方第 5 项；升级策略（escalation）已于 2026-10-23 决定暂不实施。
 
-之后再从这些里选（均已实测为完全未实现，grep 全仓无命中）：资产自动发现（`services/cmdb/ipam_service.go:149-207` 的 Usage 是纯 CIDR 台账算术，无 ICMP/端口/ARP/SNMP 探测）、工单/审批（注意 `ops-go-ui/src/views/pages/workflow/index.vue` 是 vue-next-admin 自带的 jsPlumb 演示页，零 `/api` 调用，不是半成品引擎）、站内消息通知中心（无 `sys_message`/inbox）、数据库运维（无 DB 模块）、报表/PDF 导出（`views/logs/query/index.vue:542-555` 的 CSV 是前端 Blob，go.mod 无 PDF 库）。
+之后再从这些里选：资产自动发现（`services/cmdb/ipam_service.go:149-207` 的 Usage 是纯 CIDR 台账算术，无 ICMP/端口/ARP/SNMP 探测）、工单/审批（注意 `ops-go-ui/src/views/pages/workflow/index.vue` 是 vue-next-admin 自带的 jsPlumb 演示页，零 `/api` 调用，不是半成品引擎）、站内消息通知中心（无 `sys_message`/inbox）、数据库运维（两增量均已完成，见第 7 节；剩余可选增强：MongoDB 支持、备份异地存储、慢查询明细下钻）、报表/PDF 导出（`views/logs/query/index.vue:542-555` 的 CSV 是前端 Blob，go.mod 无 PDF 库）。
 
 ---
 

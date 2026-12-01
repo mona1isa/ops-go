@@ -5,6 +5,7 @@ import (
 	"github.com/zhany/ops-go/controllers/instance"
 	"github.com/zhany/ops-go/routers"
 	cmdbService "github.com/zhany/ops-go/services/cmdb"
+	databaseService "github.com/zhany/ops-go/services/database"
 	instanceService "github.com/zhany/ops-go/services/instance"
 	logService "github.com/zhany/ops-go/services/logs"
 	monitorService "github.com/zhany/ops-go/services/monitor"
@@ -30,6 +31,13 @@ func main() {
 	monitorService.InitMonitorMenu()
 	// 初始化资产管理菜单
 	cmdbService.InitCmdbMenu()
+	// 清理上次进程遗留的资产发现任务（goroutine 已随进程消失）
+	cmdbService.RecoverOrphanTasks()
+	// 初始化数据库运维菜单
+	databaseService.InitDatabaseMenu()
+	// 启动数据库备份调度与监控采集服务
+	go (&databaseService.BackupService{}).StartScheduler()
+	go databaseService.NewDbMonitorService().Start()
 	// 启动证书/域名到期告警评估服务（扫描资产到期时间，复用监控告警通知链路）
 	go cmdbService.NewCertAlertEvaluator().Start()
 	// 补齐主机管理批量导入按钮权限

@@ -16,6 +16,7 @@ func (*CmdbRouter) Setup(r *gin.RouterGroup) {
 	relation := cmdb.RelationController{}
 	subnet := cmdb.SubnetController{}
 	certAlert := cmdb.CertAlertController{}
+	discovery := cmdb.DiscoveryController{}
 
 	group := r.Group("/cmdb")
 	{
@@ -55,5 +56,12 @@ func (*CmdbRouter) Setup(r *gin.RouterGroup) {
 		group.POST("/cert/rule/silence", certAlert.RuleSilenceHandler)
 		group.POST("/cert/expiring", certAlert.ExpiringHandler)
 		group.POST("/cert/events", certAlert.EventsHandler)
+
+		group.POST("/discovery/page", discovery.PageHandler)
+		group.POST("/discovery/create", discovery.CreateHandler)
+		group.POST("/discovery/detail", discovery.DetailHandler)
+		group.POST("/discovery/results", discovery.ResultHandler)
+		group.POST("/discovery/import-selected", discovery.ImportSelectedHandler)
+		group.POST("/discovery/delete", discovery.DeleteHandler)
 	}
 }

@@ -48,6 +48,38 @@ type AssetTransitionRequest struct {
 	Remark string `json:"remark"`
 }
 
+// DiscoveryCreateRequest 创建资产发现任务
+type DiscoveryCreateRequest struct {
+	Source       string `json:"source" binding:"required"`
+	TargetConfig string `json:"targetConfig" binding:"required"`
+}
+
+// DiscoveryPageRequest 发现任务分页查询
+type DiscoveryPageRequest struct {
+	CmdbPageRequest
+	Source  string `json:"source"`
+	Status  string `json:"status"`
+	Keyword string `json:"keyword"`
+}
+
+// DiscoveryIdRequest 发现任务详情/删除
+type DiscoveryIdRequest struct {
+	Id int `json:"id" binding:"required"`
+}
+
+// DiscoveryResultPageRequest 发现结果分页查询
+type DiscoveryResultPageRequest struct {
+	CmdbPageRequest
+	Id     int    `json:"id" binding:"required"`
+	Status string `json:"status"`
+}
+
+// DiscoveryImportRequest 导入选中的发现结果
+type DiscoveryImportRequest struct {
+	Id        int   `json:"id" binding:"required"`
+	ResultIds []int `json:"resultIds" binding:"required"`
+}
+
 // AssetOptionsRequest 资产下拉选项
 type AssetOptionsRequest struct {
 	Keyword string `json:"keyword"`

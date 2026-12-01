@@ -2,13 +2,10 @@ package instance
 
 import (
 	"errors"
-	"fmt"
 	"github.com/zhany/ops-go/controllers/instance/api"
 	"github.com/zhany/ops-go/models"
 	"log"
-	"net"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 )
@@ -235,17 +232,8 @@ func (s *GroupService) ScanHosts(ipRange string) ([]api.ScannedHost, error) {
 	var hosts []api.ScannedHost
 	var ips []string
 
-	// 解析IP网段
-	if strings.Contains(ipRange, "/") {
-		// CIDR格式，如 192.168.1.0/24
-		ips = parseCIDR(ipRange)
-	} else if strings.Contains(ipRange, "-") {
-		// 范围格式，如 192.168.1.1-100
-		ips = parseRange(ipRange)
-	} else {
-		// 单个IP
-		ips = []string{ipRange}
-	}
+	// 解析IP网段（统一走 ipscan.go 的导出助手）
+	ips = ParseIPRange(ipRange)
 
 	if len(ips) == 0 {
 		return hosts, errors.New("无效的IP网段格式")
@@ -269,7 +257,7 @@ func (s *GroupService) ScanHosts(ipRange string) ([]api.ScannedHost, error) {
 			defer func() { <-semaphore }()
 
 			// 检测SSH端口(22)
-			if isOpen, _ := checkPort(ipAddr, 22, 2*time.Second); isOpen {
+			if isOpen, _ := CheckPort(ipAddr, 22, 2*time.Second); isOpen {
 				hostChan <- api.ScannedHost{
 					Ip:     ipAddr,
 					Port:   22,
@@ -279,7 +267,7 @@ func (s *GroupService) ScanHosts(ipRange string) ([]api.ScannedHost, error) {
 			}
 
 			// 检测RDP端口(3389)
-			if isOpen, _ := checkPort(ipAddr, 3389, 2*time.Second); isOpen {
+			if isOpen, _ := CheckPort(ipAddr, 3389, 2*time.Second); isOpen {
 				hostChan <- api.ScannedHost{
 					Ip:     ipAddr,
 					Port:   3389,
@@ -302,76 +290,6 @@ func (s *GroupService) ScanHosts(ipRange string) ([]api.ScannedHost, error) {
 	}
 
 	return hosts, nil
-}
-
-// 解析CIDR格式的IP网段
-func parseCIDR(cidr string) []string {
-	var ips []string
-	ip, ipnet, err := net.ParseCIDR(cidr)
-	if err != nil {
-		return ips
-	}
-
-	for ip := ip.Mask(ipnet.Mask); ipnet.Contains(ip); incrementIP(ip) {
-		ips = append(ips, ip.String())
-	}
-
-	// 移除网络地址和广播地址
-	if len(ips) > 2 {
-		ips = ips[1 : len(ips)-1]
-	}
-	return ips
-}
-
-// 解析范围格式的IP
-func parseRange(ipRange string) []string {
-	var ips []string
-	parts := strings.Split(ipRange, "-")
-	if len(parts) != 2 {
-		return ips
-	}
-
-	baseIP := parts[0]
-	endNum, err := strconv.Atoi(parts[1])
-	if err != nil {
-		return ips
-	}
-
-	// 提取基础IP的前三段
-	ipParts := strings.Split(baseIP, ".")
-	if len(ipParts) != 4 {
-		return ips
-	}
-
-	startNum, _ := strconv.Atoi(ipParts[3])
-	prefix := strings.Join(ipParts[:3], ".")
-
-	for i := startNum; i <= endNum && i <= 255; i++ {
-		ips = append(ips, fmt.Sprintf("%s.%d", prefix, i))
-	}
-
-	return ips
-}
-
-// IP增量
-func incrementIP(ip net.IP) {
-	for j := len(ip) - 1; j >= 0; j-- {
-		ip[j]++
-		if ip[j] > 0 {
-			break
-		}
-	}
-}
-
-// 检测端口是否开放
-func checkPort(ip string, port int, timeout time.Duration) (bool, error) {
-	address := fmt.Sprintf("%s:%d", ip, port)
-	conn, err := net.DialTimeout("tcp", address, timeout)
-	if err != nil {
-		return false, err
-	}
-	conn.Close()
-	return true, nil
 }
 
 // SaveScannedHosts 保存扫描到的主机

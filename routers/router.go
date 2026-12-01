@@ -28,6 +28,7 @@ func Init() *gin.Engine {
 	monitorRouter := &MonitorRouter{}
 	logsRouter := &LogsRouter{}
 	cmdbRouter := &CmdbRouter{}
+	databaseRouter := &DatabaseRouter{}
 	dangerousCommandRouter := &DangerousCommandRouter{}
 	taskTemplateRouter := &TaskTemplateRouter{}
 	taskPipelineRouter := &TaskPipelineRouter{}
@@ -51,6 +52,7 @@ func Init() *gin.Engine {
 	monitorRouter.Setup(api)
 	logsRouter.Setup(api)
 	cmdbRouter.Setup(api)
+	databaseRouter.Setup(api)
 	dangerousCommandRouter.Setup(api)
 	taskTemplateRouter.Setup(api)
 	taskPipelineRouter.Setup(api)

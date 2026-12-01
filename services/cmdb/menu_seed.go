@@ -61,6 +61,13 @@ var cmdbMenuSeeds = []cmdbMenuSeed{
 	{Name: "启停证书告警规则", ParentKey: "certAlert", OrderNum: 5, Type: "F", Perms: "cmdb:cert:rule:toggle", RequestUrl: "/api/cmdb/cert/rule/toggle", RequestMethod: "POST"},
 	{Name: "静默证书告警规则", ParentKey: "certAlert", OrderNum: 6, Type: "F", Perms: "cmdb:cert:rule:silence", RequestUrl: "/api/cmdb/cert/rule/silence", RequestMethod: "POST"},
 	{Name: "证书告警事件", ParentKey: "certAlert", OrderNum: 7, Type: "F", Perms: "cmdb:cert:events", RequestUrl: "/api/cmdb/cert/events", RequestMethod: "POST"},
+
+	{Name: "资产发现", Key: "discovery", ParentKey: "cmdb", OrderNum: 6, Path: "/cmdb/discovery", Component: "cmdb/discovery/index", Type: "C", Icon: "ele-Search", Perms: "cmdb:discovery:list", RequestUrl: "/api/cmdb/discovery/page", RequestMethod: "POST"},
+	{Name: "创建发现任务", ParentKey: "discovery", OrderNum: 1, Type: "F", Perms: "cmdb:discovery:create", RequestUrl: "/api/cmdb/discovery/create", RequestMethod: "POST"},
+	{Name: "发现任务详情", ParentKey: "discovery", OrderNum: 2, Type: "F", Perms: "cmdb:discovery:detail", RequestUrl: "/api/cmdb/discovery/detail", RequestMethod: "POST"},
+	{Name: "发现结果列表", ParentKey: "discovery", OrderNum: 3, Type: "F", Perms: "cmdb:discovery:results", RequestUrl: "/api/cmdb/discovery/results", RequestMethod: "POST"},
+	{Name: "导入发现资产", ParentKey: "discovery", OrderNum: 4, Type: "F", Perms: "cmdb:discovery:import", RequestUrl: "/api/cmdb/discovery/import-selected", RequestMethod: "POST"},
+	{Name: "删除发现任务", ParentKey: "discovery", OrderNum: 5, Type: "F", Perms: "cmdb:discovery:delete", RequestUrl: "/api/cmdb/discovery/delete", RequestMethod: "POST"},
 }
 
 // InitCmdbMenu 初始化资产管理菜单并授权给管理员角色。

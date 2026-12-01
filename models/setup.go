@@ -115,7 +115,14 @@ func MigrateTables() []interface{} {
 		&OpsCmdbRelation{},
 		&OpsCmdbChangeLog{},
 		&OpsCmdbSubnet{},
+		&OpsAssetDiscoveryTask{},
+		&OpsAssetDiscoveryResult{},
 		&OpsCertAlertRule{},
+		&OpsDbInstance{},
+		&OpsDbQueryLog{},
+		&OpsDbBackupPolicy{},
+		&OpsDbBackupRecord{},
+		&OpsDbMetric{},
 		&OpsSessionRecord{},
 	}
 }
