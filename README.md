@@ -23,6 +23,60 @@ Ops-Go 是一个基于 Go 语言开发的企业级运维管理系统，提供主
 
 ---
 
+## 项目截图
+
+### 登录
+![登录](./docs/images/login.png)
+
+### 主机管理
+![首页](./docs/images/首页.png)
+![主机列表](./docs/images/主机列表.png)
+![新增主机](./docs/images/新增主机.png)
+![同步局域网主机](./docs/images/同步局域网主机.png)
+
+### Web Terminal 与 SFTP
+![远程1](./docs/images/远程1.png)
+![远程2](./docs/images/远程2.png)
+![堡垒机终端与SFTP文件管理](./docs/images/SSH-1.png)
+![文件1](./docs/images/文件1.png)
+![文件2](./docs/images/文件2.png)
+
+### 凭证与授权
+![凭证](./docs/images/凭证.png)
+![授权](./docs/images/授权.png)
+
+### 批量任务
+![任务-1](./docs/images/任务-1.png)
+![任务编排](./docs/images/任务编排.png)
+![任务执行](./docs/images/任务执行.png)
+
+### 会话与安全审计
+![会话1](./docs/images/会话1.png)
+![高危指令拦截](./docs/images/高危指令拦截.png)
+![审计](./docs/images/审计.png)
+
+### CMDB 资产管理
+![资产台账](./docs/images/资产台账.png)
+![新增资产](./docs/images/新增资产.png)
+![资产拓扑](./docs/images/资产拓补.png)
+![标签管理](./docs/images/标签管理.png)
+![IP管理](./docs/images/IP管理.png)
+
+### 监控告警
+![实时监控面板](./docs/images/监控面板.png)
+![采集目标](./docs/images/采集目标.png)
+![告警规则](./docs/images/新增告警规则.png)
+![通知渠道](./docs/images/告警渠道.png)
+
+### 日志中心
+![日志检索](./docs/images/日志检索.png)
+![采集源](./docs/images/采集源.png)
+![添加采集源](./docs/images/添加采集源.png)
+![登录日志](./docs/images/登录日志.png)
+![操作审计](./docs/images/操作审计.png)
+
+---
+
 ## 系统功能
 
 ### 1. 用户管理
@@ -390,60 +444,6 @@ Ops-Go 是一个基于 Go 语言开发的企业级运维管理系统，提供主
 - Windows (开发测试)
 
 ---
-
-## 项目截图
-
-### 登录
-![登录](./docs/images/login.png)
-
-### 主机管理
-![首页](./docs/images/首页.png)
-![主机列表](./docs/images/主机列表.png)
-![新增主机](./docs/images/新增主机.png)
-![同步局域网主机](./docs/images/同步局域网主机.png)
-
-### Web Terminal 与 SFTP
-![远程1](./docs/images/远程1.png)
-![远程2](./docs/images/远程2.png)
-![堡垒机终端与SFTP文件管理](./docs/images/SSH-1.png)
-![文件1](./docs/images/文件1.png)
-![文件2](./docs/images/文件2.png)
-
-### 凭证与授权
-![凭证](./docs/images/凭证.png)
-![授权](./docs/images/授权.png)
-
-### 批量任务
-![任务-1](./docs/images/任务-1.png)
-![任务编排](./docs/images/任务编排.png)
-![任务执行](./docs/images/任务执行.png)
-
-### 会话与安全审计
-![会话1](./docs/images/会话1.png)
-![高危指令拦截](./docs/images/高危指令拦截.png)
-![审计](./docs/images/审计.png)
-
-### CMDB 资产管理
-![资产台账](./docs/images/资产台账.png)
-![新增资产](./docs/images/新增资产.png)
-![资产拓扑](./docs/images/资产拓补.png)
-![标签管理](./docs/images/标签管理.png)
-![IP管理](./docs/images/IP管理.png)
-
-### 监控告警
-![实时监控面板](./docs/images/监控面板.png)
-![采集目标](./docs/images/采集目标.png)
-![告警规则](./docs/images/新增告警规则.png)
-![通知渠道](./docs/images/告警渠道.png)
-
-### 日志中心
-![日志检索](./docs/images/日志检索.png)
-![采集源](./docs/images/采集源.png)
-![添加采集源](./docs/images/添加采集源.png)
-![登录日志](./docs/images/登录日志.png)
-![操作审计](./docs/images/操作审计.png)
-
-
 ---
 
 ## 快速开始
