@@ -34,7 +34,6 @@ var (
 func InitDangerousCommands() {
 	rulesOnce.Do(func() {
 		InitDangerousCommandMenu()
-		InitDangerousBlockLogMenu()
 		ReloadDangerousCommands()
 		InitBuiltinDangerousCommands()
 		startBlockLogWriter()
@@ -222,72 +221,6 @@ func (s *DangerousCommandService) ToggleStatus(id int, isEnabled int8) error {
 	}
 	ReloadDangerousCommands()
 	return nil
-}
-
-// InitDangerousCommandMenu 初始化高危指令管理菜单
-func InitDangerousCommandMenu() {
-	var existing models.SysMenu
-	if err := models.DB.Where("name = ? AND del_flag = ?", "高危指令管理", "0").First(&existing).Error; err == nil {
-		return // 已存在，不重复初始化
-	}
-
-	// 查找任意一个 type='M' 的顶层菜单作为父级
-	var parentMenu models.SysMenu
-	if err := models.DB.Where("type = ? AND del_flag = ? AND status = ?", "M", "0", "1").Order("id asc").First(&parentMenu).Error; err != nil {
-		log.Println("未找到任何菜单目录，跳过初始化高危指令菜单")
-		return
-	}
-
-	menu := models.SysMenu{
-		Name:       "高危指令管理",
-		ParentId:   parentMenu.ID,
-		OrderNum:   999,
-		Path:       "/system/dangerousCommand",
-		Component:  "dangerousCommand/index",
-		Type:       "C",
-		Status:     true,
-		Icon:       "ele-WarningFilled",
-		KeepAlive:  true,
-		Perms:      "system:dangerousCommand:list",
-	}
-	if err := models.DB.Create(&menu).Error; err != nil {
-		log.Printf("初始化高危指令管理菜单失败: %v", err)
-		return
-	}
-	log.Printf("高危指令管理菜单初始化完成，父菜单: %s(ID:%d)", parentMenu.Name, parentMenu.ID)
-}
-
-// InitDangerousBlockLogMenu 为「拦截记录」查询接口补按钮权限并授予管理员角色，
-// 否则非超管角色调用 /api/dangerousCommand/blockLog/list 会被 Casbin 拒掉
-func InitDangerousBlockLogMenu() {
-	var page models.SysMenu
-	if err := models.DB.Where("name = ? AND del_flag = ?", "高危指令管理", "0").First(&page).Error; err != nil {
-		log.Println("未找到高危指令管理菜单，跳过拦截记录按钮初始化")
-		return
-	}
-
-	var menu models.SysMenu
-	if err := models.DB.Where("name = ? AND del_flag = ?", "高危指令拦截记录", "0").First(&menu).Error; err == nil {
-		return // 已存在
-	}
-
-	menu = models.SysMenu{
-		Name:          "高危指令拦截记录",
-		ParentId:      page.ID,
-		OrderNum:      1,
-		Type:          "F",
-		Status:        true,
-		Perms:         "system:dangerousCommand:blockLog",
-		RequestUrl:    "/api/dangerousCommand/blockLog/list",
-		RequestMethod: "POST",
-	}
-	if err := models.DB.Create(&menu).Error; err != nil {
-		log.Printf("初始化高危指令拦截记录按钮失败: %v", err)
-		return
-	}
-	if err := models.DB.Create(&models.SysRoleMenu{RoleId: models.AdminUserId, MenuId: menu.ID}).Error; err != nil {
-		log.Printf("高危指令拦截记录按钮授权失败: %v", err)
-	}
 }
 
 // InitBuiltinDangerousCommands 初始化内置高危指令规则

@@ -114,16 +114,32 @@ func (e *EvaluatorService) evalRule(ctx context.Context, rule *models.OpsMonitor
 		e.recordRuleError(rule.ID, "规则缺少 PromQL 表达式")
 		return
 	}
-	samples, err := e.client.Query(ctx, expr)
+	exprs, instances, err := expandInstanceExpressions(expr)
 	if err != nil {
-		if errors.Is(err, datasource.ErrDatasourceUnavailable) {
-			e.logReady(false, 1)
-		} else {
-			e.recordRuleError(rule.ID, err.Error())
-		}
+		e.recordRuleError(rule.ID, err.Error())
 		return
 	}
-	e.recordRuleError(rule.ID, "")
+	samples := make([]datasource.Sample, 0)
+	failedIPs := map[string]bool{}
+	for i, query := range exprs {
+		part, queryErr := e.client.Query(ctx, query)
+		if queryErr != nil {
+			if errors.Is(queryErr, datasource.ErrDatasourceUnavailable) {
+				e.logReady(false, 1)
+				return
+			}
+			if i < len(instances) {
+				failedIPs[instances[i]] = true
+			}
+			continue
+		}
+		samples = append(samples, part...)
+	}
+	if len(failedIPs) > 0 {
+		e.recordRuleError(rule.ID, fmt.Sprintf("%d/%d 台主机查询失败，已按其余结果评估", len(failedIPs), len(exprs)))
+	} else {
+		e.recordRuleError(rule.ID, "")
+	}
 
 	hits := map[string]datasource.Sample{}
 	for _, sample := range samples {
@@ -165,6 +181,10 @@ func (e *EvaluatorService) evalRule(ctx context.Context, rule *models.OpsMonitor
 
 	for fp, event := range open {
 		if _, ok := hits[fp]; ok {
+			continue
+		}
+		// 查询失败的主机结果未知，不能因为本次没数据就误判为恢复
+		if failedIPs[event.InstanceIp] {
 			continue
 		}
 		e.resolve(ctx, rule, event, now)

@@ -34,6 +34,8 @@ func main() {
 	go cmdbService.NewCertAlertEvaluator().Start()
 	// 补齐主机管理批量导入按钮权限
 	instanceService.InitInstanceImportMenu()
+	// 初始化任务编排菜单与按钮权限（含脚本管理），必须在 SyncRolePolicies 之前
+	instanceService.InitTaskMenu()
 	// 启动主机指标采集服务
 	go monitorService.NewCollectorService().Start()
 	// 启动告警规则评估服务

@@ -167,9 +167,20 @@ func (s *RuleService) Test(promQl, operator string, threshold float64) (*TestRes
 
 	ctx, cancel := queryContext()
 	defer cancel()
-	samples, err := NewMetricService().Query(ctx, promQl)
+	exprs, _, err := expandInstanceExpressions(promQl)
 	if err != nil {
 		return nil, err
+	}
+	samples, err := NewMetricService().Query(ctx, exprs[0])
+	if err != nil {
+		return nil, err
+	}
+	for _, expr := range exprs[1:] {
+		part, queryErr := NewMetricService().Query(ctx, expr)
+		if queryErr != nil {
+			return nil, queryErr
+		}
+		samples = append(samples, part...)
 	}
 	result := &TestResult{Expression: promQl, Matched: len(samples)}
 	for _, sample := range samples {
