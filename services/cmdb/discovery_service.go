@@ -20,10 +20,11 @@ type DiscoveryService struct{}
 
 // DiscoveryConfig 各来源的目标配置
 type DiscoveryConfig struct {
-	InstanceIds []int    `json:"instanceIds,omitempty"`
-	IpRanges    []string `json:"ipRanges,omitempty"`
-	Targets     []string `json:"targets,omitempty"`
-	Community   string   `json:"community,omitempty"`
+	InstanceIds []int         `json:"instanceIds,omitempty"`
+	KeyIds      map[int]int   `json:"keyIds,omitempty"` // instanceId -> 指定凭证ID
+	IpRanges    []string      `json:"ipRanges,omitempty"`
+	Targets     []string      `json:"targets,omitempty"`
+	Community   string        `json:"community,omitempty"`
 }
 
 // Create 创建发现任务并异步执行，立即返回任务 ID
@@ -84,7 +85,7 @@ func (s *DiscoveryService) run(task *models.OpsAssetDiscoveryTask, config Discov
 	var err error
 	switch task.Source {
 	case models.DiscoverySourceSSH:
-		findings, err = DiscoverSSH(config.InstanceIds)
+		findings, err = DiscoverSSH(config.InstanceIds, config.KeyIds)
 	case models.DiscoverySourceNetwork:
 		findings, err = DiscoverNetwork(config.IpRanges)
 	case models.DiscoverySourceSNMP:
