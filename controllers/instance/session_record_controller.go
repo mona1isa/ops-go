@@ -135,6 +135,38 @@ func (c *SessionRecordController) Playback(ctx *gin.Context) {
 	})
 }
 
+// CloseOnUnload 浏览器标签页关闭/页面卸载时的会话关闭通知。
+// 前端在 beforeunload/pagehide 中用 fetch keepalive 调用，避免 WebSocket close 消息
+// 来不及发送导致会话永久停留在"进行中"。
+// @Summary 页面卸载时关闭会话
+// @Tags 会话记录
+// @Accept json
+// @Produce json
+// @Param body body closeOnUnloadRequest true "会话ID"
+// @Router /api/session-record/close-on-unload [post]
+func (c *SessionRecordController) CloseOnUnload(ctx *gin.Context) {
+	var req struct {
+		SessionID string `json:"sessionId" form:"sessionId"`
+	}
+	if err := ctx.ShouldBind(&req); err != nil || req.SessionID == "" {
+		c.Failure(ctx, http.StatusBadRequest, "会话ID不能为空")
+		return
+	}
+
+	service := &instance.SessionRecordService{}
+	if err := service.TerminateSession(req.SessionID, false, 0); err != nil {
+		// 会话已结束或不存在属于幂等场景，直接视为成功，避免前端卸载时关心错误
+		if err.Error() == "会话已结束" || err.Error() == "会话不存在" {
+			c.Success(ctx, gin.H{"message": "会话已结束"})
+			return
+		}
+		c.Failure(ctx, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	c.Success(ctx, gin.H{"message": "会话已关闭"})
+}
+
 // Statistics 获取统计数据
 // @Summary 获取统计数据
 // @Tags 会话记录

@@ -203,7 +203,7 @@ func (s *MfaService) VerifyPreToken(preToken, code, recovery string) (*models.Sy
 // IssueLoginToken 密码或 MFA 验证通过后的统一签发：JWT + sys_user_token 单条覆盖 + 登录信息更新
 func IssueLoginToken(user models.SysUser, loginIP string) (string, error) {
 	now := time.Now()
-	exprTime := now.Add(1 * time.Hour)
+	exprTime := now.Add(middleware.TokenTTL)
 	expirationTime := exprTime.Unix()
 	captchaSvc := CaptchaService{}
 	token := captchaSvc.GetUuid()

@@ -15,8 +15,8 @@ func CorsMiddleware() gin.HandlerFunc {
 		AllowMethods: []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"},
 		// 允许的请求头
 		AllowHeaders: []string{"Origin", "Content-Length", "Content-Type", "Authorization", "X-Forwarded-For"},
-		// 允许暴露给前端的响应头
-		ExposeHeaders: []string{"Content-Length"},
+		// 允许暴露给前端的响应头（含滑动续期下发的新 JWT）
+		ExposeHeaders: []string{"Content-Length", RefreshedTokenHeader},
 		// 是否允许携带认证信息（如 cookies）
 		AllowCredentials: true,
 		// 预检请求的缓存时间，单位为秒

@@ -158,10 +158,14 @@ func (s *SessionRecordService) GetStatistics(userId int) (*Statistics, error) {
 	// 总会话数
 	db.Count(&stats.TotalSessions)
 
-	// 活跃会话数
-	models.DB.Model(&models.OpsSessionRecord{}).
-		Where("status = ?", models.SessionStatusActive).
-		Count(&stats.ActiveSessions)
+	// 活跃会话数（带时间窗，排除幽灵会话；遵循 userId 过滤）
+	activeDB := models.DB.Model(&models.OpsSessionRecord{}).
+		Where("status = ? AND updated_at >= ?",
+			models.SessionStatusActive, time.Now().Add(-ActiveSessionMaxAge))
+	if userId > 0 {
+		activeDB = activeDB.Where("user_id = ?", userId)
+	}
+	activeDB.Count(&stats.ActiveSessions)
 
 	// 总时长
 	var totalDuration int64
@@ -203,11 +207,17 @@ func (s *SessionRecordService) GetPlaybackContent(filePath string) (string, erro
 	return strings.Join(lines, "\n"), nil
 }
 
+// ActiveSessionMaxAge 活跃会话统计的最大时间窗。
+// 超过该时长仍未结束的进行中会话视为"幽灵会话"，不计入活跃统计，
+// 避免浏览器异常关闭等场景导致"进行中"数量永久虚高。
+const ActiveSessionMaxAge = 24 * time.Hour
+
 // ListActiveSessions 列出活跃会话
 func (s *SessionRecordService) ListActiveSessions() ([]map[string]interface{}, error) {
-	// 从数据库查询活跃会话
+	// 从数据库查询活跃会话（带时间窗，排除幽灵会话）
 	var records []models.OpsSessionRecord
-	if err := models.DB.Where("status = ?", models.SessionStatusActive).
+	if err := models.DB.Where("status = ? AND updated_at >= ?",
+		models.SessionStatusActive, time.Now().Add(-ActiveSessionMaxAge)).
 		Order("start_time DESC").
 		Find(&records).Error; err != nil {
 		return nil, err
@@ -273,6 +283,9 @@ func (s *SessionRecordService) TerminateSession(sessionID string, isAdmin bool, 
 	// 更新数据库状态
 	now := time.Now()
 	duration := int(now.Sub(record.StartTime).Seconds())
+	if duration < 0 {
+		duration = 0
+	}
 
 	if err := models.DB.Model(&models.OpsSessionRecord{}).
 		Where("session_id = ?", sessionID).

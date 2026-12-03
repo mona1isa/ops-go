@@ -88,12 +88,13 @@ var upgrader = websocket.Upgrader{
 
 // WebSocketMessage WebSocket消息格式
 type WebSocketMessage struct {
-	Type    string      `json:"type"`    // connect, resize, data, close
-	Data    string      `json:"data"`    // 数据内容
-	Rows    int         `json:"rows"`    // 终端行数
-	Cols    int         `json:"cols"`    // 终端列数
-	KeyId   int         `json:"keyId"`   // 凭证ID
-	Payload interface{} `json:"payload"` // 其他负载
+	Type      string      `json:"type"`      // connect, resize, data, close
+	Data      string      `json:"data"`      // 数据内容
+	Rows      int         `json:"rows"`      // 终端行数
+	Cols      int         `json:"cols"`      // 终端列数
+	KeyId     int         `json:"keyId"`     // 凭证ID
+	SessionID string      `json:"sessionId"` // 会话ID（连接成功后下发，供前端页面卸载时通知后端）
+	Payload   interface{} `json:"payload"`   // 其他负载
 }
 
 // WebSocketHandler WebSocket处理函数
@@ -186,6 +187,35 @@ func (c *WebSocketController) WebSocketHandler(ctx *gin.Context) {
 		// 返回凭证列表供用户选择
 		c.sendCredentialsList(conn, keys)
 	}
+
+	// 心跳检测：定期 ping，pong 时刷新会话的 updated_at。
+	// 幽灵会话巡检服务以 updated_at 判定是否卡住，健康连接必须持续刷新该字段，
+	// 否则长期挂机但连接正常的会话会被误判为幽灵会话。
+	heartbeatInterval := 30 * time.Second
+	readDeadline := heartbeatInterval * 3 // 连续 3 个周期无 pong 判定连接已死
+	conn.SetReadDeadline(time.Now().Add(readDeadline))
+	conn.SetPongHandler(func(string) error {
+		conn.SetReadDeadline(time.Now().Add(readDeadline))
+		c.touchSession(sessionID)
+		return nil
+	})
+	pingDone := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(heartbeatInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				if err := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(5*time.Second)); err != nil {
+					log.Printf("发送WebSocket心跳失败: %v", err)
+					return
+				}
+			case <-pingDone:
+				return
+			}
+		}
+	}()
+	defer close(pingDone)
 
 	// 处理WebSocket消息
 	for {
@@ -434,7 +464,7 @@ func (c *WebSocketController) connectToInstance(conn *websocket.Conn, sessionID 
 	}
 
 	// 发送连接成功消息
-	c.sendSuccess(conn, "连接成功", key.ID)
+	c.sendSuccess(conn, "连接成功", key.ID, sessionID)
 
 	// 注册到全局会话管理器（供仪表盘统计在线会话数）
 	bastion.GetGlobalSessionManager().AddSession(sessionID, &bastion.ActiveSession{
@@ -546,6 +576,14 @@ func (c *WebSocketController) handleData(sessionID string, msg WebSocketMessage)
 			log.Printf("写入SSH输入失败: %v", err)
 		}
 	}
+}
+
+// touchSession 刷新会话的 updated_at，表明该连接仍然存活。
+// 只更新处于进行中状态的记录，避免与已结束会话的清理互相干扰。
+func (c *WebSocketController) touchSession(sessionID string) {
+	models.DB.Model(&models.OpsSessionRecord{}).
+		Where("session_id = ? AND status = ?", sessionID, models.SessionStatusActive).
+		Update("updated_at", time.Now())
 }
 
 // handleClose 关闭SSH会话
@@ -660,27 +698,38 @@ func (c *WebSocketController) closeSession(sessionID string, status int8) {
 		sshSession.mu.Lock()
 		defer sshSession.mu.Unlock()
 
-		// 关闭录制器
+		// 关闭录制器并更新会话记录。
+		// 注意：即使录制器创建失败（Recorder == nil）也必须更新状态，
+		// 否则该会话会永久停留在"进行中"。
+		var fileSize int64
+		var filePath string
+		duration := 0
 		if sshSession.Recorder != nil {
 			if err := sshSession.Recorder.Close(); err != nil {
 				log.Printf("关闭录制器失败: %v", err)
 			}
-			// 更新会话记录
-			if sshSession.SessionRecord != nil {
-				fileSize, _ := sshSession.Recorder.GetFileSize()
-				duration := sshSession.Recorder.GetDuration()
-				endTime := time.Now()
-				updates := map[string]interface{}{
-					"end_time":       &endTime,
-					"duration":       duration,
-					"status":         status,
-					"recording_file": sshSession.Recorder.GetFilePath(),
-					"file_size":      fileSize,
-				}
-				models.DB.Model(&models.OpsSessionRecord{}).
-					Where("session_id = ?", sessionID).
-					Updates(updates)
+			fileSize, _ = sshSession.Recorder.GetFileSize()
+			filePath = sshSession.Recorder.GetFilePath()
+			duration = sshSession.Recorder.GetDuration()
+		}
+		if sshSession.SessionRecord != nil {
+			if duration <= 0 {
+				duration = int(time.Since(sshSession.SessionRecord.StartTime).Seconds())
 			}
+			if duration < 0 {
+				duration = 0
+			}
+			endTime := time.Now()
+			updates := map[string]interface{}{
+				"end_time":       &endTime,
+				"duration":       duration,
+				"status":         status,
+				"recording_file": filePath,
+				"file_size":      fileSize,
+			}
+			models.DB.Model(&models.OpsSessionRecord{}).
+				Where("session_id = ?", sessionID).
+				Updates(updates)
 		}
 
 		// 关闭标准输入管道
@@ -720,11 +769,12 @@ func (c *WebSocketController) sendError(conn *websocket.Conn, message string) {
 }
 
 // sendSuccess 发送成功消息
-func (c *WebSocketController) sendSuccess(conn *websocket.Conn, message string, keyId int) {
+func (c *WebSocketController) sendSuccess(conn *websocket.Conn, message string, keyId int, sessionID string) {
 	conn.WriteJSON(WebSocketMessage{
-		Type:  "success",
-		Data:  message,
-		KeyId: keyId,
+		Type:      "success",
+		Data:      message,
+		KeyId:     keyId,
+		SessionID: sessionID,
 	})
 }
 

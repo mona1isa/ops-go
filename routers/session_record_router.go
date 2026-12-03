@@ -19,6 +19,7 @@ func (r *SessionRecordRouter) Setup(api *gin.RouterGroup) {
 		group.GET("/playback/:id", controller.Playback)
 		group.GET("/download/:id", controller.Download)
 		group.POST("/terminate/:sessionID", controller.TerminateSession)
+		group.POST("/close-on-unload", controller.CloseOnUnload)
 		group.GET("/:id", controller.Get)
 		group.DELETE("/:id", controller.Delete)
 	}

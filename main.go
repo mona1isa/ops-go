@@ -27,6 +27,8 @@ func main() {
 	go instanceService.NewHealthCheckService().Start()
 	// 启动审计录像自动清理服务
 	go instanceService.NewRecordingCleanupService().Start()
+	// 启动幽灵会话巡检服务（清理浏览器直接关闭等异常断开遗留的"进行中"会话）
+	go instanceService.NewGhostSessionReaper().Start()
 	// 初始化监控告警菜单
 	monitorService.InitMonitorMenu()
 	// 初始化资产管理菜单
