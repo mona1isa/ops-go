@@ -17,6 +17,10 @@ var panelMetrics = map[string]string{
 	MetricDiskUsage: "磁盘使用率(%)",
 	MetricNetRx:     "网络接收(B/s)",
 	MetricNetTx:     "网络发送(B/s)",
+	MetricProcesses: "进程数",
+	MetricPorts:     "监听端口数",
+	MetricDiskRead:  "磁盘读(B/s)",
+	MetricDiskWrite: "磁盘写(B/s)",
 	MetricHostInfo:  "主机信息",
 }
 

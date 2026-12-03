@@ -31,15 +31,25 @@ type NetMetric struct {
 	TxBytesPerSec float64 `json:"tx_bytes_per_sec"`
 }
 
+// DiskIOMetric 单个块设备的 IO 速率
+type DiskIOMetric struct {
+	Device           string  `json:"device"`
+	ReadBytesPerSec  float64 `json:"read_bytes_per_sec"`
+	WriteBytesPerSec float64 `json:"write_bytes_per_sec"`
+}
+
 // CollectPayload 采集脚本输出的 JSON 结构
 type CollectPayload struct {
-	CPUPercent     float64      `json:"cpu_percent"`
-	MemUsedPercent float64      `json:"mem_used_percent"`
-	Load1          float64      `json:"load1"`
-	UptimeSeconds  float64      `json:"uptime_seconds"`
-	OS             string       `json:"os"`
-	Disks          []DiskMetric `json:"disks"`
-	Nets           []NetMetric  `json:"nets"`
+	CPUPercent      float64        `json:"cpu_percent"`
+	MemUsedPercent  float64        `json:"mem_used_percent"`
+	Load1           float64        `json:"load1"`
+	UptimeSeconds   float64        `json:"uptime_seconds"`
+	ProcessCount    float64        `json:"process_count"`
+	ListenPortCount float64        `json:"listen_port_count"`
+	OS              string         `json:"os"`
+	Disks           []DiskMetric   `json:"disks"`
+	Nets            []NetMetric    `json:"nets"`
+	DiskIO          []DiskIOMetric `json:"diskio"`
 }
 
 // ParseCollectOutput 从 SSH 输出中解析采集结果
@@ -94,6 +104,10 @@ const (
 	MetricDiskUsage = "ops_disk_usage_percent"
 	MetricNetRx     = "ops_net_receive_bytes_per_second"
 	MetricNetTx     = "ops_net_transmit_bytes_per_second"
+	MetricProcesses = "ops_process_count"
+	MetricPorts     = "ops_listen_port_count"
+	MetricDiskRead  = "ops_disk_read_bytes_per_second"
+	MetricDiskWrite = "ops_disk_write_bytes_per_second"
 	MetricHostInfo  = "ops_host_info"
 )
 
@@ -118,6 +132,8 @@ func BuildExposition(p *CollectPayload) string {
 	writeSample(MetricMemUsage, "内存使用率（百分比）", "", p.MemUsedPercent)
 	writeSample(MetricLoad1, "1 分钟平均负载", "", p.Load1)
 	writeSample(MetricUptime, "系统运行时长（秒）", "", p.UptimeSeconds)
+	writeSample(MetricProcesses, "主机进程数", "", p.ProcessCount)
+	writeSample(MetricPorts, "监听端口数", "", p.ListenPortCount)
 
 	// 主机操作系统信息，值恒为 1，仅用于展示与标签关联
 	if p.OS != "" {
@@ -163,6 +179,31 @@ func BuildExposition(p *CollectPayload) string {
 		}
 		if isValidFloat(net.TxBytesPerSec) {
 			b.WriteString(MetricNetTx + "{" + labels + "} " + formatFloat(net.TxBytesPerSec) + "\n")
+		}
+	}
+
+	// 块设备 IO 速率，按 device 展开
+	diskIOHelpWritten := false
+	for _, disk := range p.DiskIO {
+		if disk.Device == "" {
+			continue
+		}
+		if !isValidFloat(disk.ReadBytesPerSec) && !isValidFloat(disk.WriteBytesPerSec) {
+			continue
+		}
+		if !diskIOHelpWritten {
+			b.WriteString("# HELP " + MetricDiskRead + " 磁盘读速率（字节/秒）\n")
+			b.WriteString("# TYPE " + MetricDiskRead + " gauge\n")
+			b.WriteString("# HELP " + MetricDiskWrite + " 磁盘写速率（字节/秒）\n")
+			b.WriteString("# TYPE " + MetricDiskWrite + " gauge\n")
+			diskIOHelpWritten = true
+		}
+		labels := `device="` + escapeLabelValue(disk.Device) + `"`
+		if isValidFloat(disk.ReadBytesPerSec) {
+			b.WriteString(MetricDiskRead + "{" + labels + "} " + formatFloat(disk.ReadBytesPerSec) + "\n")
+		}
+		if isValidFloat(disk.WriteBytesPerSec) {
+			b.WriteString(MetricDiskWrite + "{" + labels + "} " + formatFloat(disk.WriteBytesPerSec) + "\n")
 		}
 	}
 

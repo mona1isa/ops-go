@@ -51,6 +51,11 @@ Linux)
              }' /proc/net/dev > "$TMP_DIR/nic1"
     fi
 
+    # 磁盘 IO 第一次采样（设备名 + 读扇区数 + 写扇区数）
+    if [ -r /proc/diskstats ]; then
+        awk '$3 !~ /^(loop|ram|dm-|sr|fd|md)/ { print $3, $6, $10 }' /proc/diskstats > "$TMP_DIR/diskio1"
+    fi
+
     # 采集窗口 1 秒，用于 CPU 使用率与网卡速率
     sleep 1
 
@@ -63,6 +68,23 @@ Linux)
                 if (dev ~ /^veth/ || dev ~ /^br-/ || dev ~ /^cni/) next
                 print dev, $2, $10
              }' /proc/net/dev > "$TMP_DIR/nic2"
+    fi
+
+    # 进程数：/proc 下纯数字目录即进程
+    PROCESS_COUNT=$(ls -d /proc/[0-9]* 2>/dev/null | wc -l)
+
+    # 监听端口数：/proc/net/tcp{,6} 中状态 0A(LISTEN) 的行数
+    LISTEN_PORT_COUNT=0
+    for tcp_file in /proc/net/tcp /proc/net/tcp6; do
+        if [ -r "$tcp_file" ]; then
+            n=$(awk 'NR > 1 && $4 == "0A" { c++ } END { print c + 0 }' "$tcp_file")
+            LISTEN_PORT_COUNT=$((LISTEN_PORT_COUNT + n))
+        fi
+    done
+
+    # 磁盘 IO 第二次采样（与第一次共用 1 秒窗口）
+    if [ -r /proc/diskstats ]; then
+        awk '$3 !~ /^(loop|ram|dm-|sr|fd|md)/ { print $3, $6, $10 }' /proc/diskstats > "$TMP_DIR/diskio2"
     fi
 
     set -- $(cat "$TMP_DIR/cpu1"); CPU_TOTAL1=$1; CPU_IDLE1=$2
@@ -124,6 +146,25 @@ Linux)
     else
         NETS=""
     fi
+
+    # 磁盘 IO 速率：两次采样的扇区差 × 512 字节，窗口 1 秒
+    if [ -s "$TMP_DIR/diskio1" ] && [ -s "$TMP_DIR/diskio2" ]; then
+        DISKIO=$(awk '
+            FNR == 1 { fi++ }
+            { dev = $1; r[fi "|" dev] = $2; w[fi "|" dev] = $3; seen[dev] = 1 }
+            END {
+                for (dev in seen) {
+                    if (!(("1|" dev) in r) || !(("2|" dev) in r)) continue
+                    dr = r["2|" dev] - r["1|" dev]
+                    dw = w["2|" dev] - w["1|" dev]
+                    if (dr < 0) dr = 0
+                    if (dw < 0) dw = 0
+                    printf "%s\t%.0f\t%.0f\n", dev, dr * 512, dw * 512
+                }
+            }' "$TMP_DIR/diskio1" "$TMP_DIR/diskio2" | to_json device read_bytes_per_sec write_bytes_per_sec)
+    else
+        DISKIO=""
+    fi
     ;;
 Darwin)
     # macOS/BSD 精简分支：仅提供 CPU、内存、负载、运行时长与磁盘，网卡速率不采集
@@ -154,6 +195,12 @@ Darwin)
             printf "%s\tapfs\t%s\n", mount, pct
         }' | to_json mountpoint fstype used_percent)
     NETS=""
+    # macOS 精简分支：进程数可用，监听端口与磁盘 IO 降级为 0 / 空
+    PROCESS_COUNT=$(ps -A 2>/dev/null | wc -l | tr -d ' ')
+    [ -n "$PROCESS_COUNT" ] || PROCESS_COUNT=0
+    LISTEN_PORT_COUNT=$(netstat -an 2>/dev/null | grep -c 'LISTEN')
+    [ -n "$LISTEN_PORT_COUNT" ] || LISTEN_PORT_COUNT=0
+    DISKIO=""
     ;;
 *)
     fail "unsupported_platform"
@@ -162,6 +209,8 @@ esac
 
 [ -n "$LOAD1" ] || LOAD1="0.00"
 [ -n "$UPTIME" ] || UPTIME=0
+[ -n "$PROCESS_COUNT" ] || PROCESS_COUNT=0
+[ -n "$LISTEN_PORT_COUNT" ] || LISTEN_PORT_COUNT=0
 
-printf '{"cpu_percent":%s,"mem_used_percent":%s,"load1":%s,"uptime_seconds":%s,"os":"%s","disks":[%s],"nets":[%s]}\n' \
-    "$CPU_PERCENT" "$MEM_PERCENT" "$LOAD1" "$UPTIME" "$(json_escape "$KERNEL")" "$DISKS" "$NETS"
+printf '{"cpu_percent":%s,"mem_used_percent":%s,"load1":%s,"uptime_seconds":%s,"process_count":%s,"listen_port_count":%s,"os":"%s","disks":[%s],"nets":[%s],"diskio":[%s]}\n' \
+    "$CPU_PERCENT" "$MEM_PERCENT" "$LOAD1" "$UPTIME" "$PROCESS_COUNT" "$LISTEN_PORT_COUNT" "$(json_escape "$KERNEL")" "$DISKS" "$NETS" "$DISKIO"

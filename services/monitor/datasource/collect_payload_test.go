@@ -1,6 +1,7 @@
 package datasource
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"testing"
@@ -8,11 +9,13 @@ import (
 
 func samplePayload() *CollectPayload {
 	return &CollectPayload{
-		CPUPercent:     12.5,
-		MemUsedPercent: 41.3,
-		Load1:          0.42,
-		UptimeSeconds:  863400,
-		OS:             "Linux",
+		CPUPercent:      12.5,
+		MemUsedPercent:  41.3,
+		Load1:           0.42,
+		UptimeSeconds:   863400,
+		ProcessCount:    199,
+		ListenPortCount: 31,
+		OS:              "Linux",
 		Disks: []DiskMetric{
 			{Mountpoint: "/", Fstype: "ext4", UsedPercent: 63},
 			{Mountpoint: "/data", Fstype: "xfs", UsedPercent: 88.5},
@@ -20,11 +23,14 @@ func samplePayload() *CollectPayload {
 		Nets: []NetMetric{
 			{Device: "eth0", RxBytesPerSec: 152340, TxBytesPerSec: 88120},
 		},
+		DiskIO: []DiskIOMetric{
+			{Device: "vda1", ReadBytesPerSec: 9891840, WriteBytesPerSec: 8192},
+		},
 	}
 }
 
 func TestParseCollectOutput(t *testing.T) {
-	out := `{"cpu_percent":12.50,"mem_used_percent":41.30,"load1":0.42,"uptime_seconds":863400,"os":"Linux","disks":[{"mountpoint":"/","fstype":"ext4","used_percent":63}],"nets":[{"device":"eth0","rx_bytes_per_sec":152340,"tx_bytes_per_sec":88120}]}`
+	out := `{"cpu_percent":12.50,"mem_used_percent":41.30,"load1":0.42,"uptime_seconds":863400,"process_count":199,"listen_port_count":31,"os":"Linux","disks":[{"mountpoint":"/","fstype":"ext4","used_percent":63}],"nets":[{"device":"eth0","rx_bytes_per_sec":152340,"tx_bytes_per_sec":88120}],"diskio":[{"device":"vda1","read_bytes_per_sec":9891840,"write_bytes_per_sec":8192}]}`
 
 	payload, err := ParseCollectOutput(out)
 	if err != nil {
@@ -33,11 +39,29 @@ func TestParseCollectOutput(t *testing.T) {
 	if payload.CPUPercent != 12.5 || payload.MemUsedPercent != 41.3 {
 		t.Fatalf("指标解析不正确: %+v", payload)
 	}
+	if payload.ProcessCount != 199 || payload.ListenPortCount != 31 {
+		t.Fatalf("进程/端口解析不正确: %+v", payload)
+	}
 	if len(payload.Disks) != 1 || payload.Disks[0].Mountpoint != "/" {
 		t.Fatalf("磁盘解析不正确: %+v", payload.Disks)
 	}
 	if len(payload.Nets) != 1 || payload.Nets[0].RxBytesPerSec != 152340 {
 		t.Fatalf("网卡解析不正确: %+v", payload.Nets)
+	}
+	if len(payload.DiskIO) != 1 || payload.DiskIO[0].ReadBytesPerSec != 9891840 {
+		t.Fatalf("磁盘 IO 解析不正确: %+v", payload.DiskIO)
+	}
+}
+
+// 旧版采集脚本不含新字段时仍可正常解析，保证滚动升级期间不中断采集
+func TestParseCollectOutputLegacy(t *testing.T) {
+	out := `{"cpu_percent":12.5,"mem_used_percent":41.3,"load1":0.42,"uptime_seconds":10,"os":"Linux","disks":[],"nets":[]}`
+	payload, err := ParseCollectOutput(out)
+	if err != nil {
+		t.Fatalf("旧版输出应可解析: %v", err)
+	}
+	if payload.ProcessCount != 0 || payload.ListenPortCount != 0 || len(payload.DiskIO) != 0 {
+		t.Fatalf("旧版缺失字段应为零值: %+v", payload)
 	}
 }
 
@@ -79,6 +103,10 @@ func TestBuildExposition(t *testing.T) {
 		`ops_disk_usage_percent{mountpoint="/data",fstype="xfs"} 88.5`,
 		`ops_net_receive_bytes_per_second{device="eth0"} 152340`,
 		`ops_net_transmit_bytes_per_second{device="eth0"} 88120`,
+		"ops_process_count 199",
+		"ops_listen_port_count 31",
+		`ops_disk_read_bytes_per_second{device="vda1"} 9891840`,
+		`ops_disk_write_bytes_per_second{device="vda1"} 8192`,
 		`ops_host_info{os="Linux"} 1`,
 	} {
 		if !strings.Contains(text, want) {
@@ -131,6 +159,28 @@ func TestBuildExpositionSkipsInvalidValues(t *testing.T) {
 	// 标签值中的双引号需要转义，否则破坏暴露格式
 	if !strings.Contains(text, `mountpoint="bad\""`) {
 		t.Fatalf("标签值未正确转义:\n%s", text)
+	}
+}
+
+// 磁盘 IO 的非法数值与空设备名应被跳过，不能污染暴露文本
+func TestBuildExpositionSkipsInvalidDiskIO(t *testing.T) {
+	payload := &CollectPayload{
+		CPUPercent:     1,
+		MemUsedPercent: 1,
+		DiskIO: []DiskIOMetric{
+			{Device: "", ReadBytesPerSec: 100},
+			{Device: "vda1", ReadBytesPerSec: math.NaN(), WriteBytesPerSec: 10},
+		},
+	}
+	text := BuildExposition(payload)
+	if strings.Contains(text, "NaN") || strings.Contains(text, "+Inf") {
+		t.Fatalf("非法磁盘 IO 值应被过滤:\n%s", text)
+	}
+	if strings.Contains(text, `device=""`) {
+		t.Fatalf("空设备名应被跳过:\n%s", text)
+	}
+	if !strings.Contains(text, `ops_disk_write_bytes_per_second{device="vda1"} 10`) {
+		t.Fatalf("有效的磁盘 IO 样本应保留:\n%s", text)
 	}
 }
 

@@ -56,6 +56,19 @@ func TestSelectorRejectsInjection(t *testing.T) {
 	}
 }
 
+func TestSelectorAcceptsDiskDeviceLabel(t *testing.T) {
+	expr, err := Selector(MetricDiskRead, map[string]string{"device": "nvme0n1p1"})
+	if err != nil {
+		t.Fatalf("磁盘设备名应当合法: %v", err)
+	}
+	if expr != `ops_disk_read_bytes_per_second{device="nvme0n1p1"}` {
+		t.Errorf("表达式 = %s", expr)
+	}
+	if _, err := Selector(MetricDiskRead, map[string]string{"device": `x" or up{`}); err == nil {
+		t.Error("注入型设备名应当被拒绝")
+	}
+}
+
 func TestValidPanelMetric(t *testing.T) {
 	for _, name := range PanelMetricNames() {
 		if !ValidPanelMetric(name) {
