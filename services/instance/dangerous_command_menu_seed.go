@@ -58,13 +58,19 @@ func InitDangerousCommandMenu() {
 		err := models.DB.Where("name = ? AND del_flag = ?", seed.Name, "0").First(&menu).Error
 		if err == nil {
 			// 存量菜单最初没有填接口地址，这里回填，SyncRolePolicies 才能生成策略
+			updates := map[string]interface{}{}
 			if menu.RequestUrl != seed.RequestUrl || menu.RequestMethod != seed.RequestMethod {
-				updateErr := models.DB.Model(&models.SysMenu{}).Where("id = ?", menu.ID).Updates(map[string]interface{}{
-					"request_url":    seed.RequestUrl,
-					"request_method": seed.RequestMethod,
-				}).Error
+				updates["request_url"] = seed.RequestUrl
+				updates["request_method"] = seed.RequestMethod
+			}
+			// 主菜单父级固定为终端管理(59)，防止历史/手工调整导致重启后位置漂移
+			if seed.Key != "" && menu.ParentId != parentId {
+				updates["parent_id"] = parentId
+			}
+			if len(updates) > 0 {
+				updateErr := models.DB.Model(&models.SysMenu{}).Where("id = ?", menu.ID).Updates(updates).Error
 				if updateErr != nil {
-					log.Printf("回填高危指令菜单接口地址失败 [%s]: %v", seed.Name, updateErr)
+					log.Printf("回填高危指令菜单信息失败 [%s]: %v", seed.Name, updateErr)
 				}
 			}
 			idByKey[key] = menu.ID
@@ -112,16 +118,18 @@ func InitDangerousCommandMenu() {
 	log.Println("高危指令管理菜单初始化完成")
 }
 
-// findDangerousCommandParentId 沿用存量菜单的父级，避免重复初始化时改变菜单位置
+// dangerousCommandParentId 高危指令管理固定挂在「终端管理」(id=59) 目录下。
+// 之前按存量父级/首个 M 目录推断，重启后父级会被改得到处都是；改为固定 ID。
+const dangerousCommandParentId = 59
+
+// findDangerousCommandParentId 校验固定父级目录存在，避免把菜单挂到已删除的目录下。
 func findDangerousCommandParentId() int {
 	var menu models.SysMenu
-	if err := models.DB.Where("name = ? AND del_flag = ?", "高危指令管理", "0").First(&menu).Error; err == nil && menu.ParentId > 0 {
-		return menu.ParentId
+	if err := models.DB.Where("id = ? AND del_flag = ?", dangerousCommandParentId, "0").First(&menu).Error; err != nil {
+		log.Printf("高危指令管理父级菜单 id=%d 不存在: %v", dangerousCommandParentId, err)
+		return 0
 	}
-	if err := models.DB.Where("type = ? AND del_flag = ? AND status = ?", "M", "0", "1").Order("id asc").First(&menu).Error; err == nil {
-		return menu.ID
-	}
-	return 0
+	return menu.ID
 }
 
 // grantDangerousMenuToAdmin 去重授权管理员角色，使角色权限界面能勾选并生成 Casbin 策略

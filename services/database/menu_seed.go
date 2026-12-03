@@ -25,7 +25,7 @@ type databaseMenuSeed struct {
 var databaseMenuSeeds = []databaseMenuSeed{
 	{Name: "数据库运维", Key: "database", OrderNum: 9, Path: "/database", Component: "layout/routerView/parent", Type: "M", Icon: "ele-Coordinate"},
 
-	{Name: "数据库实例", Key: "dbInstance", ParentKey: "database", OrderNum: 1, Path: "/database/instance", Component: "database/instance/index", Type: "C", Icon: "ele-Database", Perms: "database:instance:list", RequestUrl: "/api/database/instance/page", RequestMethod: "POST"},
+	{Name: "数据库实例", Key: "dbInstance", ParentKey: "database", OrderNum: 1, Path: "/database/instance", Component: "database/instance/index", Type: "C", Icon: "ele-Histogram", Perms: "database:instance:list", RequestUrl: "/api/database/instance/page", RequestMethod: "POST"},
 	{Name: "新增数据库实例", ParentKey: "dbInstance", OrderNum: 1, Type: "F", Perms: "database:instance:add", RequestUrl: "/api/database/instance/add", RequestMethod: "POST"},
 	{Name: "编辑数据库实例", ParentKey: "dbInstance", OrderNum: 2, Type: "F", Perms: "database:instance:edit", RequestUrl: "/api/database/instance/edit", RequestMethod: "POST"},
 	{Name: "删除数据库实例", ParentKey: "dbInstance", OrderNum: 3, Type: "F", Perms: "database:instance:delete", RequestUrl: "/api/database/instance/delete", RequestMethod: "POST"},
