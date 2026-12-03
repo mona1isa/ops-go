@@ -18,6 +18,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"os"
 	"strconv"
 	"sync"
 	"time"
@@ -245,7 +246,10 @@ func (c *WebSocketController) WebSocketHandler(ctx *gin.Context) {
 }
 
 // connectToInstance 连接到远程主机
-func (c *WebSocketController) connectToInstance(conn *websocket.Conn, sessionID string, userId, instanceId int, key models.OpsKey, isAdmin bool, cols, rows int, userName string) error {
+// 会话记录在创建后、连接完全建立前可能因解密/拨号/PTY/Shell 等步骤失败而残留为"进行中"，
+// 因此用命名返回值 + defer 统一回滚：只要函数以错误返回，就把记录标为异常中断并清理录像文件。
+// 连接成功后由 closeSession / TerminateSession 负责结束状态，回滚不会触发。
+func (c *WebSocketController) connectToInstance(conn *websocket.Conn, sessionID string, userId, instanceId int, key models.OpsKey, isAdmin bool, cols, rows int, userName string) (err error) {
 	// 验证主机是否存在
 	var instance models.OpsInstance
 	if err := models.DB.First(&instance, instanceId).Error; err != nil {
@@ -274,9 +278,38 @@ func (c *WebSocketController) connectToInstance(conn *websocket.Conn, sessionID 
 		StartTime:    time.Now(),
 		Status:       models.SessionStatusActive,
 	}
-	if err := models.DB.Create(sessionRecord).Error; err != nil {
-		log.Printf("创建会话记录失败: %v", err)
+	recordCreated := models.DB.Create(sessionRecord).Error == nil
+	if !recordCreated {
+		log.Printf("创建会话记录失败: sessionID=%s", sessionID)
 	}
+
+	// 连接未成功建立就失败时，回滚会话记录，避免"幽灵进行中会话"
+	var recorder *utils.SessionRecorder
+	defer func() {
+		if err == nil || !recordCreated {
+			return
+		}
+		now := time.Now()
+		duration := int(now.Sub(sessionRecord.StartTime).Seconds())
+		if updateErr := models.DB.Model(&models.OpsSessionRecord{}).
+			Where("session_id = ?", sessionID).
+			Updates(map[string]interface{}{
+				"end_time": &now,
+				"duration": duration,
+				"status":   models.SessionStatusAborted,
+			}).Error; updateErr != nil {
+			log.Printf("回滚会话记录失败 [%s]: %v", sessionID, updateErr)
+		}
+		// 录像器可能已创建但连接失败，关闭并删除空壳录像文件
+		if recorder != nil {
+			_ = recorder.Close()
+			if filePath := recorder.GetFilePath(); filePath != "" {
+				if removeErr := os.Remove(filePath); removeErr != nil && !os.IsNotExist(removeErr) {
+					log.Printf("删除失败会话录像文件失败 [%s]: %v", filePath, removeErr)
+				}
+			}
+		}
+	}()
 
 	// 获取明文凭证（密码和密钥都可能加密存储）
 	credentials, err := utils.DecryptKey(key.Credentials)
@@ -355,7 +388,7 @@ func (c *WebSocketController) connectToInstance(conn *websocket.Conn, sessionID 
 	}
 
 	// 创建会话录制器（存储路径从配置读取，这里先硬编码）
-	recorder, err := utils.NewSessionRecorder(sessionID, cols, rows, "./recordings")
+	recorder, err = utils.NewSessionRecorder(sessionID, cols, rows, "./recordings")
 	if err != nil {
 		log.Printf("创建会话录制器失败: %v", err)
 		// 录制失败不影响连接，继续执行
@@ -390,17 +423,14 @@ func (c *WebSocketController) connectToInstance(conn *websocket.Conn, sessionID 
 	activeSessions[sessionID] = sshSession
 	sessionMutex.Unlock()
 
-	// 启动SSH会话
-	if err := session.Shell(); err != nil {
+	// 启动SSH会话；失败时清理内存会话，DB 状态由上面的 defer 统一回滚
+	if shellErr := session.Shell(); shellErr != nil {
 		session.Close()
 		sshConn.Close()
-		if recorder != nil {
-			recorder.Close()
-		}
 		sessionMutex.Lock()
 		delete(activeSessions, sessionID)
 		sessionMutex.Unlock()
-		return errors.New("启动Shell失败: " + err.Error())
+		return errors.New("启动Shell失败: " + shellErr.Error())
 	}
 
 	// 发送连接成功消息
