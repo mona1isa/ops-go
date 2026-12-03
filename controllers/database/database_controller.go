@@ -169,7 +169,7 @@ func (c *DbQueryController) ExecuteHandler(ctx *gin.Context) {
 	userId := c.GetUserId(ctx)
 	canWrite := canWriteQuery(userId)
 	service := database.DbQueryService{}
-	result, err := service.Execute(ctx.Request.Context(), &inst, request.Sql, request.AllowWrite, canWrite, userId)
+	result, err := service.Execute(ctx.Request.Context(), &inst, request.Sql, request.Database, request.AllowWrite, canWrite, userId)
 	if err != nil {
 		c.Failure(ctx, http.StatusInternalServerError, err.Error())
 		return

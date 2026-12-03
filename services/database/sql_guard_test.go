@@ -161,3 +161,62 @@ func TestIsCiphertext(t *testing.T) {
 		t.Fatal("明文不应被误判为密文")
 	}
 }
+
+func TestParseContextSwitch(t *testing.T) {
+	cases := []struct {
+		dbType, raw, want string
+		wantSwitch        bool
+	}{
+		{models.DbTypeMySQL, "USE ops_db", "ops_db", true},
+		{models.DbTypeMySQL, "use `ops_db`", "ops_db", true},
+		{models.DbTypeMySQL, "USE ops;", "ops", true},
+		{models.DbTypePostgres, "SET search_path TO public", "public", true},
+		{models.DbTypePostgres, "SET search_path = app", "app", true},
+		{models.DbTypeRedis, "SELECT 3", "3", true},
+		{models.DbTypeMySQL, "SELECT 1", "", false},
+		{models.DbTypePostgres, "SELECT 1", "", false},
+		{models.DbTypeRedis, "GET key", "", false},
+	}
+	for _, c := range cases {
+		got, isSwitch, err := ParseContextSwitch(c.dbType, c.raw)
+		if err != nil {
+			t.Fatalf("ParseContextSwitch(%q, %q) 意外报错: %v", c.dbType, c.raw, err)
+		}
+		if isSwitch != c.wantSwitch || got != c.want {
+			t.Fatalf("ParseContextSwitch(%q, %q) = (%q, %v), 期望 (%q, %v)", c.dbType, c.raw, got, isSwitch, c.want, c.wantSwitch)
+		}
+	}
+}
+
+func TestParseContextSwitchRejectsInvalid(t *testing.T) {
+	// 去注释后的合法切换应被识别
+	got, isSwitch, err := ParseContextSwitch(models.DbTypeMySQL, "/* comment */ USE ok_db")
+	if err != nil || !isSwitch || got != "ok_db" {
+		t.Fatalf("去注释后的 USE 应被识别: got=%q switch=%v err=%v", got, isSwitch, err)
+	}
+	invalid := []struct{ dbType, raw string }{
+		{models.DbTypeMySQL, "USE bad-name"},
+		{models.DbTypeMySQL, "USE a; DROP TABLE t"},
+		{models.DbTypePostgres, "SET search_path TO bad-name"},
+		{models.DbTypeRedis, "SELECT 16"},
+		{models.DbTypeRedis, "SELECT -1"},
+	}
+	for _, c := range invalid {
+		if _, _, err := ParseContextSwitch(c.dbType, c.raw); err == nil {
+			t.Fatalf("非法切换语句应被拒绝: %s %q", c.dbType, c.raw)
+		}
+	}
+}
+
+func TestValidDatabaseName(t *testing.T) {
+	for _, name := range []string{"", "ops_db", "ops$db", "3"} {
+		if err := ValidDatabaseName(name); err != nil {
+			t.Fatalf("合法库名 %q 被拒绝: %v", name, err)
+		}
+	}
+	for _, name := range []string{"bad-name", "a;b", "has space", "a.b", "0;DROP"} {
+		if err := ValidDatabaseName(name); err == nil {
+			t.Fatalf("非法库名 %q 应被拒绝", name)
+		}
+	}
+}

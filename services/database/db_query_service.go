@@ -17,10 +17,12 @@ import (
 
 // QueryResult SQL 执行结果
 type QueryResult struct {
-	Columns []string          `json:"columns"`
-	Rows    []map[string]any  `json:"rows"`
-	DurMs   int64             `json:"durMs"`
-	Message string            `json:"message"`
+	Columns      []string         `json:"columns"`
+	Rows         []map[string]any `json:"rows"`
+	DurMs        int64            `json:"durMs"`
+	Message      string           `json:"message"`
+	Database     string           `json:"database"`
+	DatabaseType string           `json:"databaseType"`
 }
 
 // QueryRecordFilter 查询历史筛选条件
@@ -35,24 +37,61 @@ type DbQueryService struct{}
 
 // Execute 执行查询/命令，写审计日志，返回结果。
 // canWrite 由 Controller 结合用户权限判定后传入，本服务只做执行与审计。
-func (s *DbQueryService) Execute(ctx context.Context, inst *models.OpsDbInstance, rawSQL string, allowWrite, canWrite bool, operator string) (*QueryResult, error) {
+// database 是前端维护的“当前库”，非空时覆盖实例配置的库名（浅拷贝，不污染原对象）。
+func (s *DbQueryService) Execute(ctx context.Context, inst *models.OpsDbInstance, rawSQL, database string, allowWrite, canWrite bool, operator string) (*QueryResult, error) {
 	start := time.Now()
-	result := &QueryResult{Columns: []string{}, Rows: []map[string]any{}}
-	var execErr error
-
 	effectiveWrite := allowWrite && canWrite
+	// 当前库：优先用前端传入值，回退到实例配置的库
+	currentDB := strings.TrimSpace(database)
+	if currentDB == "" {
+		currentDB = inst.Database
+	}
+
+	// 先识别“切换当前库”语句：不修改数据，只读用户也可执行，且不下发到数据库。
+	switchTarget, isSwitch, switchErr := ParseContextSwitch(inst.Type, rawSQL)
+	if switchErr != nil {
+		// 格式错误按失败记录审计后返回
+		result := &QueryResult{Columns: []string{}, Rows: []map[string]any{}, Message: switchErr.Error(),
+			Database: currentDB, DatabaseType: inst.Type, DurMs: time.Since(start).Milliseconds()}
+		s.writeLog(inst, rawSQL, result, false, effectiveWrite, operator, switchErr)
+		return nil, switchErr
+	}
+	if isSwitch {
+		result := &QueryResult{
+			Columns: []string{}, Rows: []map[string]any{},
+			Message:      "已切换到库 " + switchTarget,
+			Database:     switchTarget,
+			DatabaseType: inst.Type,
+		}
+		result.DurMs = time.Since(start).Milliseconds()
+		s.writeLog(inst, rawSQL, result, true, effectiveWrite, operator, nil)
+		return result, nil
+	}
+
+	// 覆盖库名后执行查询；校验库名格式防止 DSN 注入。
+	if err := ValidDatabaseName(currentDB); err != nil {
+		result := &QueryResult{Columns: []string{}, Rows: []map[string]any{}, Message: err.Error(),
+			Database: inst.Database, DatabaseType: inst.Type, DurMs: time.Since(start).Milliseconds()}
+		s.writeLog(inst, rawSQL, result, false, effectiveWrite, operator, err)
+		return nil, err
+	}
+	queryInst := *inst
+	queryInst.Database = currentDB
+
+	result := &QueryResult{Columns: []string{}, Rows: []map[string]any{}, Database: currentDB, DatabaseType: inst.Type}
+	var execErr error
 	switch inst.Type {
 	case models.DbTypeMySQL, models.DbTypePostgres:
 		var finalSQL string
 		finalSQL, execErr = GuardSQL(rawSQL, effectiveWrite)
 		if execErr == nil {
-			result, execErr = executeSQL(ctx, inst, finalSQL)
+			result, execErr = executeSQL(ctx, &queryInst, finalSQL)
 		}
 	case models.DbTypeRedis:
 		var args []interface{}
 		args, execErr = GuardRedisCommand(rawSQL, effectiveWrite)
 		if execErr == nil {
-			result, execErr = executeRedis(ctx, inst, args)
+			result, execErr = executeRedis(ctx, &queryInst, args)
 		}
 	default:
 		execErr = errors.New("不支持的数据库类型: " + inst.Type)
@@ -61,6 +100,9 @@ func (s *DbQueryService) Execute(ctx context.Context, inst *models.OpsDbInstance
 	if execErr != nil {
 		result.Message = execErr.Error()
 	}
+	// 回显本次查询实际使用的库
+	result.Database = currentDB
+	result.DatabaseType = inst.Type
 	result.DurMs = time.Since(start).Milliseconds()
 	s.writeLog(inst, rawSQL, result, execErr == nil, effectiveWrite, operator, execErr)
 	if execErr != nil {
@@ -146,7 +188,7 @@ func executeRedis(ctx context.Context, inst *models.OpsDbInstance, args []interf
 	queryCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	client := redis.NewClient(&redis.Options{
-		Addr: fmt.Sprintf("%s:%d", inst.Host, defaultPort(inst.Port, models.DbTypeRedis)),
+		Addr:     fmt.Sprintf("%s:%d", inst.Host, defaultPort(inst.Port, models.DbTypeRedis)),
 		Password: password, DialTimeout: 3 * time.Second, ReadTimeout: 15 * time.Second,
 	})
 	defer client.Close()

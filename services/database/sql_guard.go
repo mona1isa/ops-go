@@ -27,6 +27,12 @@ var (
 	// 防止 WITH ... DELETE、SELECT ... INTO 之类的数据修改型 CTE 绕过首关键字检查。
 	writeKeywords = []string{"INSERT", "UPDATE", "DELETE", "DROP", "ALTER", "TRUNCATE", "CREATE", "GRANT", "REVOKE", "MERGE"}
 	wordPattern   = regexp.MustCompile(`(?i)\b([A-Z_]+)\b`)
+
+	// dbNamePattern 上下文切换的库名/schema 名白名单，仅允许字母数字下划线与 $，长度 1-64。
+	// 既防止注入 DSN/ PromQL 之类，也与常见数据库命名保持一致。
+	dbNamePattern = regexp.MustCompile(`^[A-Za-z0-9_$]{1,64}$`)
+	// redisIndexPattern 限制 Redis DB 索引为 0-15（与默认 16 库一致）。
+	redisIndexPattern = regexp.MustCompile(`^(0|[1-9]|1[0-5])$`)
 )
 
 // redisReadOnlyCommands 允许在无写权限下执行的只读命令
@@ -108,6 +114,103 @@ func GuardSQL(rawSQL string, allowWrite bool) (string, error) {
 		clean = capLimit(clean)
 	}
 	return clean, nil
+}
+
+// ParseContextSwitch 识别“切换当前库”的语句。此类语句不修改数据，只读用户也可执行。
+// 返回 (目标库名, 是否切换语句, 错误)：
+//   - MySQL:   USE <db>
+//   - Postgres: SET search_path TO <schema> / SET search_path = <schema>
+//   - Redis:   SELECT <0-15>
+//
+// 非切换语句返回 ("", false, nil)，交由 GuardSQL 正常校验。
+// 库名只做格式校验，不校验存在性（由目标数据库自身报错）。
+func ParseContextSwitch(dbType, rawSQL string) (string, bool, error) {
+	sql := strings.TrimSpace(rawSQL)
+	if sql == "" {
+		return "", false, nil
+	}
+	if len([]rune(sql)) > maxSQLLength {
+		return "", false, fmt.Errorf("语句不能超过 %d 个字符", maxSQLLength)
+	}
+	// 去注释后再判断，防止注释里藏切换语句
+	clean := strings.TrimSpace(commentPattern.ReplaceAllString(sql, " "))
+	clean = strings.TrimSuffix(strings.TrimSpace(clean), ";")
+	clean = strings.TrimSpace(clean)
+	if clean == "" {
+		return "", false, nil
+	}
+
+	fields := strings.Fields(clean)
+	if len(fields) < 2 {
+		return "", false, nil
+	}
+	// 反引号包裹的库名先去掉包裹再校验
+	stripQuotes := func(s string) string {
+		s = strings.TrimSpace(s)
+		if len(s) >= 2 && ((s[0] == '`' && s[len(s)-1] == '`') ||
+			(s[0] == '"' && s[len(s)-1] == '"')) {
+			return s[1 : len(s)-1]
+		}
+		return s
+	}
+
+	switch dbType {
+	case models.DbTypeMySQL:
+		if !strings.EqualFold(fields[0], "USE") {
+			return "", false, nil
+		}
+		name := stripQuotes(fields[1])
+		if !dbNamePattern.MatchString(name) {
+			return "", false, fmt.Errorf("库名不合法: %q", name)
+		}
+		return name, true, nil
+
+	case models.DbTypePostgres:
+		if !strings.EqualFold(fields[0], "SET") || len(fields) < 4 {
+			return "", false, nil
+		}
+		// 允许 SET search_path TO x / SET search_path = x / SET search_path TO x, public
+		if !strings.EqualFold(fields[1], "search_path") {
+			return "", false, nil
+		}
+		name := ""
+		switch strings.ToUpper(fields[2]) {
+		case "TO":
+			name = stripQuotes(fields[3])
+		case "=":
+			name = stripQuotes(fields[3])
+		default:
+			return "", false, nil
+		}
+		name = strings.TrimSuffix(name, ",")
+		if !dbNamePattern.MatchString(name) {
+			return "", false, fmt.Errorf("schema 名不合法: %q", name)
+		}
+		return name, true, nil
+
+	case models.DbTypeRedis:
+		if !strings.EqualFold(fields[0], "SELECT") {
+			return "", false, nil
+		}
+		idx := stripQuotes(fields[1])
+		if !redisIndexPattern.MatchString(idx) {
+			return "", false, fmt.Errorf("Redis 库索引只能是 0-15: %q", idx)
+		}
+		return idx, true, nil
+	}
+	return "", false, nil
+}
+
+// ValidDatabaseName 校验前端传入的“当前库”值，防止覆盖 DSN 时注入。
+func ValidDatabaseName(name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil
+	}
+	if !dbNamePattern.MatchString(name) && !redisIndexPattern.MatchString(name) {
+		return fmt.Errorf("当前库名不合法: %q", name)
+	}
+	return nil
 }
 
 // stripQuotedStrings 把单引号/双引号/反引号包裹的内容替换为等长空格，保留其余字符位置。
@@ -265,4 +368,3 @@ func EscapeLike(value string) string {
 	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 	return replacer.Replace(value)
 }
-

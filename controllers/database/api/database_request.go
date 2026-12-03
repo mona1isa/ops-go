@@ -37,6 +37,7 @@ type DbExecuteRequest struct {
 	InstanceId int    `json:"instanceId" binding:"required"`
 	Sql        string `json:"sql" binding:"required"`
 	AllowWrite bool   `json:"allowWrite"`
+	Database   string `json:"database"` // 前端维护的当前库，非空时覆盖实例配置的库名
 }
 
 // DbLogPageRequest 查询历史分页
