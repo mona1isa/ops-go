@@ -296,6 +296,28 @@
 
 ## 缺陷修复记录
 
+### 幽灵会话清理与 JWT 滑动续期（2026-12-04）
+
+**幽灵会话统计纠正**（浏览器直接点 X 关闭标签页，会话卡在「进行中」）：三层防御。
+
+- 前端：`views/sshworkbench/index.vue` 与 `views/terminal/index.vue` 在 `success` 消息里保存后端下发的 `sessionId`，`beforeunload`/`pagehide` 用 `fetch keepalive` 调 `POST /api/session-record/close-on-unload`（`controllers/instance/session_record_controller.go`），把关闭通知可靠发出；新增 `/api/session-record/close-on-unload` 路由。
+- 后端心跳：`controllers/instance/websocket_controller.go` 加 30s ping/pong，pong 时 `touchSession` 刷新 `updated_at`（`WebSocketMessage` 新增 `sessionId` 字段）；连续 3 个周期无 pong 则读超时触发 `handleClose`。用 `updated_at` 而非 `start_time` 判定，避免误杀长期挂机但连接健康的会话。
+- 巡检兜底：`services/instance/ghost_session_reaper.go`，`main.go` 启动，默认 30 分钟阈值（`GHOST_SESSION_TIMEOUT_MINUTES`）、1 分钟间隔（`GHOST_SESSION_REAPER_INTERVAL_MINUTES`），启动时先巡检一次；条件更新 `WHERE status=1` 防与正常关闭竞态，记为「异常中断」。
+- 统计口径：`session_record_service.go` 的 `ListActiveSessions`/`GetStatistics` 加 24h 时间窗（`updated_at >= now-24h`），幽灵会话不再污染进行中数量；`GetStatistics` 顺带修复忽略 `userId` 过滤的问题。
+- 另一处根因：`closeSession` 原先仅在 `Recorder != nil` 时更新 DB 状态，录制器创建失败时会话永久卡在进行中 —— 已改为无论如何都更新状态。
+- 单测 `ghost_session_reaper_test.go`（sqlite 内存库）：只清理过期会话、保留健康会话、不改动已结束会话。
+
+**JWT 滑动续期**（此前 token 固定 1 小时，活跃用户也被强制登出）：
+
+- `middleware/auth.go` 新增 `TokenTTL=1h`（滑动窗口）、`TokenMaxLifetime=8h`（绝对上限）、`RefreshedTokenHeader="X-Refreshed-Token"`；`AuthMiddleware` 校验通过后调用 `MaybeRenewToken`。
+- 续期逻辑：距首次签发超过 8h 返回 401 强制重登；剩余有效期不足 `TokenTTL/2`（30 分钟）时重签 JWT 并通过响应头下发，同时条件更新 `sys_user_token.expire_at`（`WHERE token=? AND expire_at=?` 乐观锁，防并发重复续期）。
+- 关键约束：`GenerateRenewedJWT` **保留原随机 token 串与 `IssuedAt`**——保留 token 串避免触发 `IssueLoginToken` 的单用户单 token 覆盖逻辑导致多标签页互踢；保留 `IssuedAt` 保证 8 小时绝对上限不会被滑动绕过。JWT 与 DB 双重过期同步续。
+- `services/system/mfa_service.go` 的 `IssueLoginToken` 硬编码 1 小时改用 `middleware.TokenTTL`；`middleware/cors.go` 的 `ExposeHeaders` 暴露续期响应头。
+- 前端 `ops-go-ui/src/utils/request.ts` 响应拦截器读取 `x-refreshed-token`，存在则 `Session.set('token', ...)` 写回 cookie，用户无感。
+- 单测 `middleware/token_renew_test.go`（sqlite 内存库）：剩余充足不续、剩余不足续期且 `IssuedAt`/token 串不变且 DB 延长、超 8h 拒绝、并发 5 次仅 1 次生效。
+
+已按标准流程提交推送（后端 `9dc0c5a`、前端 `a5e7614`，develop + master 均已推 origin），`go build ./...`、`go test ./...`、`npm run build:dev` 全绿。运行时效果（真实浏览器的卸载通知、跨 30 分钟续期）待部署后验证。
+
 ### 用户管理「关联角色」列空白（2026-10-23）
 
 根因是 PostgreSQL 的标识符大小写折叠：`services/system/sys_user_service.go` 的 `GetUserRole()` 用 MySQL 风格写法 `Select("sys_user.id AS userId, sys_role.name AS roleName, ...")`，而扫描目标 `models.SysUserRoleResult` 的标签是 `gorm:"column:userId"`。PG 会把未加引号的别名折叠成小写，驱动返回的列名是 `userid`/`rolename`，GORM 匹配不到字段，于是 17 行结果全部扫成零值，`user.ID == role.UserId` 永不成立，`RoleNames` 恒为空。MySQL 保留别名大小写，所以这个坑在 2026-10-21 切库后才暴露。
