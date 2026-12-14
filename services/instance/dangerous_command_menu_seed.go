@@ -23,7 +23,7 @@ type dangerousCommandMenuSeed struct {
 }
 
 var dangerousCommandMenuSeeds = []dangerousCommandMenuSeed{
-	{Name: "高危指令管理", Key: "dangerousCommand", OrderNum: 999, Path: "/system/dangerousCommand", Component: "dangerousCommand/index", Type: "C", Icon: "ele-WarningFilled", Perms: "system:dangerousCommand:list", RequestUrl: "/api/dangerousCommand/list", RequestMethod: "POST"},
+	{Name: "高危指令", Key: "dangerousCommand", OrderNum: 999, Path: "/system/dangerousCommand", Component: "dangerousCommand/index", Type: "C", Icon: "ele-WarningFilled", Perms: "system:dangerousCommand:list", RequestUrl: "/api/dangerousCommand/list", RequestMethod: "POST"},
 	{Name: "新增高危指令", ParentKey: "dangerousCommand", OrderNum: 1, Type: "F", Perms: "system:dangerousCommand:add", RequestUrl: "/api/dangerousCommand/add", RequestMethod: "POST"},
 	{Name: "编辑高危指令", ParentKey: "dangerousCommand", OrderNum: 2, Type: "F", Perms: "system:dangerousCommand:edit", RequestUrl: "/api/dangerousCommand/edit", RequestMethod: "POST"},
 	{Name: "删除高危指令", ParentKey: "dangerousCommand", OrderNum: 3, Type: "F", Perms: "system:dangerousCommand:delete", RequestUrl: "/api/dangerousCommand/rm/:id", RequestMethod: "DELETE"},
