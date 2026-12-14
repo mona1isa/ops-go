@@ -24,55 +24,76 @@ Ops-Go 是一个基于 Go 语言（Gin + GORM）开发的企业级运维管理�
 
 ## 项目截图
 
-### 登录
-![登录](./docs/images/login.png)
+> 以下截图来自系统实际运行界面，按功能模块分组展示。
 
-### 主机管理
-![首页](./docs/images/首页.png)
-![主机列表](./docs/images/主机列表.png)
-![新增主机](./docs/images/新增主机.png)
-![同步局域网主机](./docs/images/同步局域网主机.png)
+### 个人中心
+![个人中心](./docs/images/个人中心.png)
 
-### Web Terminal 与 SFTP
-![远程1](./docs/images/远程1.png)
-![远程2](./docs/images/远程2.png)
-![堡垒机终端与SFTP文件管理](./docs/images/SSH-1.png)
-![文件1](./docs/images/文件1.png)
-![文件2](./docs/images/文件2.png)
+### 首页与主机管理
+![首页](./docs/images/首页​.png)
+![主机管理](./docs/images/主机管理.png)
+![我的主机](./docs/images/我的主机.png)
+![主机分组](./docs/images/主机分组.png)
+
+### Web Terminal 与远程访问
+![主机远程访问](./docs/images/主机远程访问.png)
+![会话录像](./docs/images/会话录像.png)
 
 ### 凭证与授权
-![凭证](./docs/images/凭证.png)
-![授权](./docs/images/授权.png)
+![登录凭证](./docs/images/登录凭证.png)
+![资产授权](./docs/images/资产授权.png)
 
-### 批量任务
-![任务-1](./docs/images/任务-1.png)
-![任务编排](./docs/images/任务编排.png)
+### 批量任务与脚本编排
+![任务编排-任务模板](./docs/images/任务编排-任务模板.png)
+![任务编排-新增脚本](./docs/images/任务编排-新增脚本.png)
+![任务编排-脚本管理](./docs/images/任务编排-脚本管理.png)
+![任务编排-新增任务编排](./docs/images/任务编排-新增任务编排.png)
+![任务编排-执行记录](./docs/images/任务编排-执行记录.png)
 ![任务执行](./docs/images/任务执行.png)
 
 ### 会话与安全审计
-![会话1](./docs/images/会话1.png)
-![高危指令拦截](./docs/images/高危指令拦截.png)
-![审计](./docs/images/审计.png)
+![高危指令](./docs/images/高危指令.png)
+![高危指令-拦截](./docs/images/高危指令-拦截.png)
 
 ### CMDB 资产管理
-![资产台账](./docs/images/资产台账.png)
+![资产管理](./docs/images/资产管理.png)
 ![新增资产](./docs/images/新增资产.png)
-![资产拓扑](./docs/images/资产拓补.png)
+![资产拓扑](./docs/images/资产拓扑.png)
 ![标签管理](./docs/images/标签管理.png)
 ![IP管理](./docs/images/IP管理.png)
+![资产发现](./docs/images/资产发现.png)
+
+### 证书生命周期管理
+![证书管理](./docs/images/证书管理.png)
+![证书管理-证书签发](./docs/images/证书管理-证书签发.png)
+![证书管理-部署证书](./docs/images/证书管理-部署证书.png)
+![证书到期-告警规则](./docs/images/证书到期-告警规则.png)
 
 ### 监控告警
-![实时监控面板](./docs/images/监控面板.png)
-![采集目标](./docs/images/采集目标.png)
-![告警规则](./docs/images/新增告警规则.png)
-![通知渠道](./docs/images/告警渠道.png)
+![监控告警-实时监控面板](./docs/images/监控告警-实时监控面板.png)
+![监控告警-采集目标](./docs/images/监控告警-采集目标.png)
+![监控告警-告警规则](./docs/images/监控告警-告警规则.png)
+![监控告警-新建告警规则](./docs/images/监控告警-新建告警规则.png)
+![监控告警-组合告警规则](./docs/images/监控告警-组合告警规则.png)
+![监控告警-告警事件](./docs/images/监控告警-告警事件.png)
+![监控告警-通知渠道](./docs/images/监控告警-通知渠道.png)
 
 ### 日志中心
-![日志检索](./docs/images/日志检索.png)
-![采集源](./docs/images/采集源.png)
-![添加采集源](./docs/images/添加采集源.png)
-![登录日志](./docs/images/登录日志.png)
-![操作审计](./docs/images/操作审计.png)
+![日志中心-日志检索](./docs/images/日志中心-日志检索.png)
+![日志中心-采集源](./docs/images/日志中心-采集源.png)
+![日志中心-日志告警](./docs/images/日志中心-日志告警.png)
+![日志中心-登录日志](./docs/images/日志中心-登录日志.png)
+![日志中心-操作审计](./docs/images/日志中心-操作审计.png)
+
+### 数据库运维
+![数据库运维-数据库实例](./docs/images/数据库运维-数据库实例.png)
+![数据库运维-SQL查询](./docs/images/数据库运维-SQL​查询.png)
+![数据库运维-备份恢复](./docs/images/数据库运维-备份恢复.png)
+![数据库运维-数据库监控](./docs/images/数据库运维-数据库监控.png)
+
+### 系统管理
+![系统管理-部分管理](./docs/images/系统管理-部分管理.png)
+![系统管理-系统日志](./docs/images/系统管理-系统日志.png)
 
 ---
 
