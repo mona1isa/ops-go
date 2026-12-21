@@ -1,5 +1,5 @@
--- Ops-Go PostgreSQL 初始化 DDL（由 cmd/pgdump 导出，共 41 张表）
--- 生成时间: 2026-10-23 10:39:27（ops_cert_alert_rule 为 2026-10-23 手工补入：证书到期告警功能新增表，尚未在运行库落地，重启后由 GORM AutoMigrate 建表，届时可用 cmd/pgdump 重导覆盖；sys_login_log.pwd_length / pwd_flags 为 2026-10-26 手工补入：登录日志口令特征列，同样由 AutoMigrate 落地）
+-- Ops-Go PostgreSQL 初始化 DDL（由 cmd/pgdump 导出，共 58 张表）
+-- 生成时间: 2026-12-21 11:26:44（2026-12-21 由 cmd/pgdump 从线上 PG 运行库重导出（41→58 张表）：新增工单/审批流程 7 张表及运行库已存在的资产发现/证书任务/数据库运维/组合告警等表，并同步 sys_login_log 口令特征列、ops_monitor_alert_event.group_rule_id 等此前快照缺失项；同名旧表结构以本次导出为准；2026-12-21 按 W8 手工同步：ops_ticket.content 保持 text（模型 longtext 经 pgdialect 映射为 text），idx_record_ticket / idx_comment_ticket 改为 (ticket_id, created_at) 复合索引，运行库尚未 AutoMigrate、待重启后以 pgdump 复核）
 -- 执行: psql -v ON_ERROR_STOP=1 -U <user> -d <dbname> -f ops-go-pg.sql
 -- 说明: 应用启动时 GORM AutoMigrate 也会建表，本文件供全新环境一键初始化
 
@@ -20,6 +20,72 @@ CREATE TABLE "casbin_rule" (
 ALTER SEQUENCE "casbin_rule_id_seq" OWNED BY "casbin_rule"."id";
 ALTER TABLE "casbin_rule" ALTER COLUMN "id" SET DEFAULT nextval('casbin_rule_id_seq'::regclass);
 CREATE UNIQUE INDEX idx_casbin_rule ON public.casbin_rule USING btree (ptype, v0, v1, v2, v3, v4, v5);
+
+DROP TABLE IF EXISTS "ops_asset_discovery_result" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_asset_discovery_result_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_asset_discovery_result" (
+    "task_id" bigint NOT NULL,
+    "ip" character varying(64),
+    "model_type" character varying(32),
+    "name" character varying(128),
+    "status" character varying(16) DEFAULT 'new'::character varying,
+    "detail" text,
+    "asset_id" integer DEFAULT 0,
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_asset_discovery_result_id_seq" OWNED BY "ops_asset_discovery_result"."id";
+ALTER TABLE "ops_asset_discovery_result" ALTER COLUMN "id" SET DEFAULT nextval('ops_asset_discovery_result_id_seq'::regclass);
+COMMENT ON COLUMN "ops_asset_discovery_result"."task_id" IS '发现任务ID';
+COMMENT ON COLUMN "ops_asset_discovery_result"."ip" IS '发现的IP';
+COMMENT ON COLUMN "ops_asset_discovery_result"."model_type" IS '推测资产模型类型';
+COMMENT ON COLUMN "ops_asset_discovery_result"."name" IS '资产名称';
+COMMENT ON COLUMN "ops_asset_discovery_result"."status" IS '结果状态 new/updated/skipped/imported';
+COMMENT ON COLUMN "ops_asset_discovery_result"."detail" IS '发现详情（JSON）';
+COMMENT ON COLUMN "ops_asset_discovery_result"."asset_id" IS '导入后的资产ID（0 表示未导入）';
+COMMENT ON COLUMN "ops_asset_discovery_result"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_asset_discovery_result"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_asset_discovery_result"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_asset_discovery_result"."remark" IS '备注';
+CREATE INDEX idx_ops_asset_discovery_result_ip ON public.ops_asset_discovery_result USING btree (ip);
+CREATE INDEX idx_ops_asset_discovery_result_task_id ON public.ops_asset_discovery_result USING btree (task_id);
+
+DROP TABLE IF EXISTS "ops_asset_discovery_task" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_asset_discovery_task_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_asset_discovery_task" (
+    "source" character varying(16) NOT NULL,
+    "target_config" text,
+    "status" character varying(16) DEFAULT 'running'::character varying,
+    "found_count" integer DEFAULT 0,
+    "started_at" bigint DEFAULT 0,
+    "finished_at" bigint DEFAULT 0,
+    "error" character varying(1000),
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_asset_discovery_task_id_seq" OWNED BY "ops_asset_discovery_task"."id";
+ALTER TABLE "ops_asset_discovery_task" ALTER COLUMN "id" SET DEFAULT nextval('ops_asset_discovery_task_id_seq'::regclass);
+COMMENT ON COLUMN "ops_asset_discovery_task"."source" IS '发现来源 ssh/network/snmp';
+COMMENT ON COLUMN "ops_asset_discovery_task"."target_config" IS '发现目标配置（JSON，敏感字段需掩码返回）';
+COMMENT ON COLUMN "ops_asset_discovery_task"."status" IS '任务状态';
+COMMENT ON COLUMN "ops_asset_discovery_task"."found_count" IS '发现结果数';
+COMMENT ON COLUMN "ops_asset_discovery_task"."started_at" IS '开始时间(Unix秒)';
+COMMENT ON COLUMN "ops_asset_discovery_task"."finished_at" IS '结束时间(Unix秒)';
+COMMENT ON COLUMN "ops_asset_discovery_task"."error" IS '部分失败信息';
+COMMENT ON COLUMN "ops_asset_discovery_task"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_asset_discovery_task"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_asset_discovery_task"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_asset_discovery_task"."remark" IS '备注';
 
 DROP TABLE IF EXISTS "ops_cert_alert_rule" CASCADE;
 CREATE SEQUENCE IF NOT EXISTS "ops_cert_alert_rule_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
@@ -56,6 +122,85 @@ COMMENT ON COLUMN "ops_cert_alert_rule"."create_by" IS '创建人ID';
 COMMENT ON COLUMN "ops_cert_alert_rule"."update_by" IS '修改人ID';
 COMMENT ON COLUMN "ops_cert_alert_rule"."del_flag" IS '删除标识（0正常 1 已删除）';
 COMMENT ON COLUMN "ops_cert_alert_rule"."remark" IS '备注';
+
+DROP TABLE IF EXISTS "ops_cert_deploy_task" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_cert_deploy_task_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_cert_deploy_task" (
+    "asset_id" bigint NOT NULL,
+    "target_instance_id" integer NOT NULL,
+    "cert_path" character varying(512) NOT NULL,
+    "key_path" character varying(512) NOT NULL,
+    "remote_cert_path" character varying(512) NOT NULL,
+    "remote_key_path" character varying(512) NOT NULL,
+    "reload_command" character varying(512),
+    "preview_commands" text,
+    "status" character varying(16) DEFAULT 'preview'::character varying,
+    "operator" character varying(32),
+    "error" character varying(1000),
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_cert_deploy_task_id_seq" OWNED BY "ops_cert_deploy_task"."id";
+ALTER TABLE "ops_cert_deploy_task" ALTER COLUMN "id" SET DEFAULT nextval('ops_cert_deploy_task_id_seq'::regclass);
+COMMENT ON COLUMN "ops_cert_deploy_task"."asset_id" IS 'SSL资产ID';
+COMMENT ON COLUMN "ops_cert_deploy_task"."target_instance_id" IS '目标主机ID';
+COMMENT ON COLUMN "ops_cert_deploy_task"."cert_path" IS '本地证书相对路径';
+COMMENT ON COLUMN "ops_cert_deploy_task"."key_path" IS '本地私钥相对路径';
+COMMENT ON COLUMN "ops_cert_deploy_task"."remote_cert_path" IS '远端证书路径';
+COMMENT ON COLUMN "ops_cert_deploy_task"."remote_key_path" IS '远端私钥路径';
+COMMENT ON COLUMN "ops_cert_deploy_task"."reload_command" IS '重载命令(白名单)';
+COMMENT ON COLUMN "ops_cert_deploy_task"."preview_commands" IS '预览命令列表(JSON)';
+COMMENT ON COLUMN "ops_cert_deploy_task"."status" IS '任务状态';
+COMMENT ON COLUMN "ops_cert_deploy_task"."operator" IS '操作人ID';
+COMMENT ON COLUMN "ops_cert_deploy_task"."error" IS '失败原因';
+COMMENT ON COLUMN "ops_cert_deploy_task"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_cert_deploy_task"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_cert_deploy_task"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_cert_deploy_task"."remark" IS '备注';
+CREATE INDEX idx_ops_cert_deploy_task_asset_id ON public.ops_cert_deploy_task USING btree (asset_id);
+
+DROP TABLE IF EXISTS "ops_cert_issue_task" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_cert_issue_task_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_cert_issue_task" (
+    "domains" character varying(512) NOT NULL,
+    "provider" character varying(32) NOT NULL,
+    "email" character varying(128),
+    "status" character varying(16) DEFAULT 'pending'::character varying,
+    "cert_path" character varying(512),
+    "key_path" character varying(512),
+    "not_before" bigint DEFAULT 0,
+    "expired_at" bigint DEFAULT 0,
+    "error" character varying(1000),
+    "asset_id" integer DEFAULT 0,
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_cert_issue_task_id_seq" OWNED BY "ops_cert_issue_task"."id";
+ALTER TABLE "ops_cert_issue_task" ALTER COLUMN "id" SET DEFAULT nextval('ops_cert_issue_task_id_seq'::regclass);
+COMMENT ON COLUMN "ops_cert_issue_task"."domains" IS '域名列表(逗号分隔)';
+COMMENT ON COLUMN "ops_cert_issue_task"."provider" IS 'DNS provider cloudflare/aliyun';
+COMMENT ON COLUMN "ops_cert_issue_task"."email" IS 'ACME 账户邮箱';
+COMMENT ON COLUMN "ops_cert_issue_task"."status" IS '任务状态';
+COMMENT ON COLUMN "ops_cert_issue_task"."cert_path" IS '证书相对路径(不存内容)';
+COMMENT ON COLUMN "ops_cert_issue_task"."key_path" IS '私钥相对路径(不存内容)';
+COMMENT ON COLUMN "ops_cert_issue_task"."not_before" IS '生效时间(Unix秒)';
+COMMENT ON COLUMN "ops_cert_issue_task"."expired_at" IS '到期时间(Unix秒)';
+COMMENT ON COLUMN "ops_cert_issue_task"."error" IS '失败原因';
+COMMENT ON COLUMN "ops_cert_issue_task"."asset_id" IS '关联SSL资产ID';
+COMMENT ON COLUMN "ops_cert_issue_task"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_cert_issue_task"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_cert_issue_task"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_cert_issue_task"."remark" IS '备注';
 
 DROP TABLE IF EXISTS "ops_cmdb_asset" CASCADE;
 CREATE SEQUENCE IF NOT EXISTS "ops_cmdb_asset_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
@@ -280,6 +425,189 @@ COMMENT ON COLUMN "ops_dangerous_command"."create_by" IS '创建人ID';
 COMMENT ON COLUMN "ops_dangerous_command"."update_by" IS '修改人ID';
 COMMENT ON COLUMN "ops_dangerous_command"."del_flag" IS '删除标识（0正常 1 已删除）';
 COMMENT ON COLUMN "ops_dangerous_command"."remark" IS '备注';
+
+DROP TABLE IF EXISTS "ops_db_backup_policy" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_db_backup_policy_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_db_backup_policy" (
+    "instance_id" bigint NOT NULL,
+    "interval_sec" integer DEFAULT 3600 NOT NULL,
+    "retain_days" integer DEFAULT 7 NOT NULL,
+    "enabled" character varying(1) DEFAULT '1'::character varying,
+    "last_run_at" bigint DEFAULT 0,
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_db_backup_policy_id_seq" OWNED BY "ops_db_backup_policy"."id";
+ALTER TABLE "ops_db_backup_policy" ALTER COLUMN "id" SET DEFAULT nextval('ops_db_backup_policy_id_seq'::regclass);
+COMMENT ON COLUMN "ops_db_backup_policy"."instance_id" IS '数据库实例ID';
+COMMENT ON COLUMN "ops_db_backup_policy"."interval_sec" IS '备份间隔(秒)';
+COMMENT ON COLUMN "ops_db_backup_policy"."retain_days" IS '备份保留天数';
+COMMENT ON COLUMN "ops_db_backup_policy"."enabled" IS '启用状态（1 启用 0 停用）';
+COMMENT ON COLUMN "ops_db_backup_policy"."last_run_at" IS '上次备份时间(Unix秒)';
+COMMENT ON COLUMN "ops_db_backup_policy"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_db_backup_policy"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_db_backup_policy"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_db_backup_policy"."remark" IS '备注';
+CREATE INDEX idx_ops_db_backup_policy_instance_id ON public.ops_db_backup_policy USING btree (instance_id);
+
+DROP TABLE IF EXISTS "ops_db_backup_record" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_db_backup_record_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_db_backup_record" (
+    "instance_id" bigint NOT NULL,
+    "instance_name" character varying(128),
+    "db_type" character varying(16),
+    "file_name" character varying(255) NOT NULL,
+    "file_path" character varying(512) NOT NULL,
+    "size_bytes" bigint DEFAULT 0,
+    "status" character varying(16) DEFAULT 'running'::character varying,
+    "duration_ms" bigint DEFAULT 0,
+    "error_message" character varying(500),
+    "operator" character varying(32),
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_db_backup_record_id_seq" OWNED BY "ops_db_backup_record"."id";
+ALTER TABLE "ops_db_backup_record" ALTER COLUMN "id" SET DEFAULT nextval('ops_db_backup_record_id_seq'::regclass);
+COMMENT ON COLUMN "ops_db_backup_record"."instance_id" IS '数据库实例ID';
+COMMENT ON COLUMN "ops_db_backup_record"."instance_name" IS '实例名称（快照）';
+COMMENT ON COLUMN "ops_db_backup_record"."db_type" IS '数据库类型';
+COMMENT ON COLUMN "ops_db_backup_record"."file_name" IS '备份文件名';
+COMMENT ON COLUMN "ops_db_backup_record"."file_path" IS '备份文件绝对路径';
+COMMENT ON COLUMN "ops_db_backup_record"."size_bytes" IS '压缩后大小(字节)';
+COMMENT ON COLUMN "ops_db_backup_record"."status" IS '备份状态';
+COMMENT ON COLUMN "ops_db_backup_record"."duration_ms" IS '耗时(毫秒)';
+COMMENT ON COLUMN "ops_db_backup_record"."error_message" IS '失败原因';
+COMMENT ON COLUMN "ops_db_backup_record"."operator" IS '触发人（手动备份时）';
+COMMENT ON COLUMN "ops_db_backup_record"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_db_backup_record"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_db_backup_record"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_db_backup_record"."remark" IS '备注';
+CREATE INDEX idx_ops_db_backup_record_instance_id ON public.ops_db_backup_record USING btree (instance_id);
+
+DROP TABLE IF EXISTS "ops_db_instance" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_db_instance_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_db_instance" (
+    "name" character varying(128) NOT NULL,
+    "type" character varying(16) NOT NULL,
+    "host" character varying(128) NOT NULL,
+    "port" integer NOT NULL,
+    "database_name" character varying(128),
+    "username" character varying(128),
+    "password" character varying(1024),
+    "options" character varying(512),
+    "enabled" character varying(1) DEFAULT '1'::character varying,
+    "status" character varying(16) DEFAULT 'unknown'::character varying,
+    "last_check_at" bigint DEFAULT 0,
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_db_instance_id_seq" OWNED BY "ops_db_instance"."id";
+ALTER TABLE "ops_db_instance" ALTER COLUMN "id" SET DEFAULT nextval('ops_db_instance_id_seq'::regclass);
+COMMENT ON COLUMN "ops_db_instance"."name" IS '实例名称';
+COMMENT ON COLUMN "ops_db_instance"."type" IS '类型 mysql/postgres/redis';
+COMMENT ON COLUMN "ops_db_instance"."host" IS '主机地址';
+COMMENT ON COLUMN "ops_db_instance"."port" IS '端口';
+COMMENT ON COLUMN "ops_db_instance"."database_name" IS '库名（redis 可留空）';
+COMMENT ON COLUMN "ops_db_instance"."username" IS '用户名（redis 可留空）';
+COMMENT ON COLUMN "ops_db_instance"."password" IS '加密后的密码，严禁下发前端';
+COMMENT ON COLUMN "ops_db_instance"."options" IS '扩展参数（JSON：sslmode 等）';
+COMMENT ON COLUMN "ops_db_instance"."enabled" IS '启用状态（1 启用 0 停用）';
+COMMENT ON COLUMN "ops_db_instance"."status" IS '最近连通性';
+COMMENT ON COLUMN "ops_db_instance"."last_check_at" IS '最近连通性检查时间(Unix秒)';
+COMMENT ON COLUMN "ops_db_instance"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_db_instance"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_db_instance"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_db_instance"."remark" IS '备注';
+CREATE UNIQUE INDEX uk_db_instance_name ON public.ops_db_instance USING btree (name);
+
+DROP TABLE IF EXISTS "ops_db_metric" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_db_metric_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_db_metric" (
+    "instance_id" bigint NOT NULL,
+    "connections" numeric(18,2) DEFAULT 0,
+    "qps" numeric(18,2) DEFAULT 0,
+    "slow_queries" numeric(18,2) DEFAULT 0,
+    "repl_delay_sec" numeric(18,2) DEFAULT '-1'::integer,
+    "role" character varying(16),
+    "status" character varying(16) DEFAULT 'ok'::character varying,
+    "error_message" character varying(500),
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_db_metric_id_seq" OWNED BY "ops_db_metric"."id";
+ALTER TABLE "ops_db_metric" ALTER COLUMN "id" SET DEFAULT nextval('ops_db_metric_id_seq'::regclass);
+COMMENT ON COLUMN "ops_db_metric"."instance_id" IS '数据库实例ID';
+COMMENT ON COLUMN "ops_db_metric"."connections" IS '当前连接数';
+COMMENT ON COLUMN "ops_db_metric"."qps" IS '每秒查询数';
+COMMENT ON COLUMN "ops_db_metric"."slow_queries" IS '慢查询累计/计数';
+COMMENT ON COLUMN "ops_db_metric"."repl_delay_sec" IS '主从延迟秒（-1 表示不可用）';
+COMMENT ON COLUMN "ops_db_metric"."role" IS '角色 master/slave/standalone';
+COMMENT ON COLUMN "ops_db_metric"."status" IS '采集状态 ok/error';
+COMMENT ON COLUMN "ops_db_metric"."error_message" IS '采集失败原因';
+COMMENT ON COLUMN "ops_db_metric"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_db_metric"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_db_metric"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_db_metric"."remark" IS '备注';
+CREATE INDEX idx_ops_db_metric_instance_id ON public.ops_db_metric USING btree (instance_id);
+
+DROP TABLE IF EXISTS "ops_db_query_log" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_db_query_log_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_db_query_log" (
+    "instance_id" bigint NOT NULL,
+    "instance_name" character varying(128),
+    "db_type" character varying(16),
+    "sql_text" text,
+    "rows_count" integer DEFAULT 0,
+    "duration_ms" bigint DEFAULT 0,
+    "success" character varying(1) DEFAULT '1'::character varying,
+    "error_message" character varying(500),
+    "operator" character varying(32),
+    "allow_write" character varying(1) DEFAULT '0'::character varying,
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_db_query_log_id_seq" OWNED BY "ops_db_query_log"."id";
+ALTER TABLE "ops_db_query_log" ALTER COLUMN "id" SET DEFAULT nextval('ops_db_query_log_id_seq'::regclass);
+COMMENT ON COLUMN "ops_db_query_log"."instance_id" IS '实例ID';
+COMMENT ON COLUMN "ops_db_query_log"."instance_name" IS '实例名称（快照）';
+COMMENT ON COLUMN "ops_db_query_log"."db_type" IS '数据库类型';
+COMMENT ON COLUMN "ops_db_query_log"."sql_text" IS '执行的语句';
+COMMENT ON COLUMN "ops_db_query_log"."rows_count" IS '返回行数';
+COMMENT ON COLUMN "ops_db_query_log"."duration_ms" IS '耗时(毫秒)';
+COMMENT ON COLUMN "ops_db_query_log"."success" IS '是否成功（1 成功 0 失败）';
+COMMENT ON COLUMN "ops_db_query_log"."error_message" IS '失败或被拒原因';
+COMMENT ON COLUMN "ops_db_query_log"."operator" IS '操作人ID';
+COMMENT ON COLUMN "ops_db_query_log"."allow_write" IS '是否允许写操作';
+COMMENT ON COLUMN "ops_db_query_log"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_db_query_log"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_db_query_log"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_db_query_log"."remark" IS '备注';
+CREATE INDEX idx_ops_db_query_log_instance_id ON public.ops_db_query_log USING btree (instance_id);
 
 DROP TABLE IF EXISTS "ops_execution_hosts" CASCADE;
 CREATE SEQUENCE IF NOT EXISTS "ops_execution_hosts_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
@@ -564,7 +892,8 @@ CREATE TABLE "ops_monitor_alert_event" (
     "summary" character varying(512),
     "source" character varying(16) DEFAULT 'monitor'::character varying,
     "created_at" timestamp with time zone,
-    "updated_at" timestamp with time zone
+    "updated_at" timestamp with time zone,
+    "group_rule_id" bigint DEFAULT 0
 );
 ALTER SEQUENCE "ops_monitor_alert_event_id_seq" OWNED BY "ops_monitor_alert_event"."id";
 ALTER TABLE "ops_monitor_alert_event" ALTER COLUMN "id" SET DEFAULT nextval('ops_monitor_alert_event_id_seq'::regclass);
@@ -585,11 +914,51 @@ COMMENT ON COLUMN "ops_monitor_alert_event"."notify_count" IS '累计通知次�
 COMMENT ON COLUMN "ops_monitor_alert_event"."suppressed" IS '累计被冷却/静默抑制的次数';
 COMMENT ON COLUMN "ops_monitor_alert_event"."summary" IS '告警摘要';
 COMMENT ON COLUMN "ops_monitor_alert_event"."source" IS '告警来源（monitor 指标 log 日志）';
+COMMENT ON COLUMN "ops_monitor_alert_event"."group_rule_id" IS '组合规则ID（0 表示普通规则触发）';
 CREATE INDEX idx_ops_monitor_alert_event_fingerprint ON public.ops_monitor_alert_event USING btree (fingerprint);
+CREATE INDEX idx_ops_monitor_alert_event_group_rule_id ON public.ops_monitor_alert_event USING btree (group_rule_id);
 CREATE INDEX idx_ops_monitor_alert_event_last_notify_at ON public.ops_monitor_alert_event USING btree (last_notify_at);
 CREATE INDEX idx_ops_monitor_alert_event_rule_id ON public.ops_monitor_alert_event USING btree (rule_id);
 CREATE INDEX idx_ops_monitor_alert_event_source ON public.ops_monitor_alert_event USING btree (source);
 CREATE INDEX idx_ops_monitor_alert_event_status ON public.ops_monitor_alert_event USING btree (status);
+
+DROP TABLE IF EXISTS "ops_monitor_group_rule" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_monitor_group_rule_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_monitor_group_rule" (
+    "name" character varying(128) NOT NULL,
+    "logic" character varying(4) DEFAULT 'AND'::character varying,
+    "rule_ids" character varying(512) NOT NULL,
+    "severity" smallint DEFAULT 2,
+    "for_sec" integer DEFAULT 0,
+    "cooldown_sec" integer DEFAULT 300,
+    "silence_until" bigint DEFAULT 0,
+    "muted" character varying(1) DEFAULT '0'::character varying,
+    "channel_ids" character varying(255),
+    "enabled" character varying(1) DEFAULT '1'::character varying,
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_monitor_group_rule_id_seq" OWNED BY "ops_monitor_group_rule"."id";
+ALTER TABLE "ops_monitor_group_rule" ALTER COLUMN "id" SET DEFAULT nextval('ops_monitor_group_rule_id_seq'::regclass);
+COMMENT ON COLUMN "ops_monitor_group_rule"."name" IS '组合规则名称';
+COMMENT ON COLUMN "ops_monitor_group_rule"."logic" IS '聚合逻辑 AND 或 OR';
+COMMENT ON COLUMN "ops_monitor_group_rule"."rule_ids" IS '子规则ID列表(逗号分隔,2-10个)';
+COMMENT ON COLUMN "ops_monitor_group_rule"."severity" IS '组合告警级别(覆盖子规则)';
+COMMENT ON COLUMN "ops_monitor_group_rule"."for_sec" IS '组合持续时长(秒)';
+COMMENT ON COLUMN "ops_monitor_group_rule"."cooldown_sec" IS '重复告警冷却(秒)';
+COMMENT ON COLUMN "ops_monitor_group_rule"."silence_until" IS '静默截止时间(Unix秒)，0 表示不静默';
+COMMENT ON COLUMN "ops_monitor_group_rule"."muted" IS '静音（1 只记录事件不通知 0 正常）';
+COMMENT ON COLUMN "ops_monitor_group_rule"."channel_ids" IS '通知渠道ID列表(逗号分隔)';
+COMMENT ON COLUMN "ops_monitor_group_rule"."enabled" IS '启用状态（1 启用 0 停用）';
+COMMENT ON COLUMN "ops_monitor_group_rule"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_monitor_group_rule"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_monitor_group_rule"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_monitor_group_rule"."remark" IS '备注';
 
 DROP TABLE IF EXISTS "ops_monitor_notify_channel" CASCADE;
 CREATE SEQUENCE IF NOT EXISTS "ops_monitor_notify_channel_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
@@ -966,6 +1335,304 @@ COMMENT ON COLUMN "ops_task_templates"."update_by" IS '修改人ID';
 COMMENT ON COLUMN "ops_task_templates"."del_flag" IS '删除标识（0正常 1 已删除）';
 COMMENT ON COLUMN "ops_task_templates"."remark" IS '备注';
 
+DROP TABLE IF EXISTS "ops_ticket" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_ticket_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_ticket" (
+    "ticket_no" character varying(32) NOT NULL,
+    "type_id" integer NOT NULL,
+    "type_name" character varying(64) NOT NULL,
+    "title" character varying(128) NOT NULL,
+    "content" text,
+    "extra" text,
+    "priority" character varying(8) DEFAULT 'normal'::character varying NOT NULL,
+    "status" character varying(16) DEFAULT 'draft'::character varying NOT NULL,
+    "applicant_id" integer NOT NULL,
+    "applicant_name" character varying(32) NOT NULL,
+    "flow_id" integer DEFAULT 0 NOT NULL,
+    "flow_name" character varying(64),
+    "round" integer DEFAULT 0 NOT NULL,
+    "current_node_id" integer DEFAULT 0 NOT NULL,
+    "current_node_seq" integer DEFAULT 0 NOT NULL,
+    "submitted_at" timestamp with time zone,
+    "approved_at" timestamp with time zone,
+    "exec_started_at" timestamp with time zone,
+    "completed_at" timestamp with time zone,
+    "closed_at" timestamp with time zone,
+    "cancelled_at" timestamp with time zone,
+    "due_at" timestamp with time zone,
+    "sla_hours" integer DEFAULT 0 NOT NULL,
+    "need_execute" character varying(1) DEFAULT '1'::character varying NOT NULL,
+    "allow_self_approve" character varying(1) DEFAULT '0'::character varying NOT NULL,
+    "result" character varying(1000),
+    "biz_type" character varying(32),
+    "biz_id" character varying(64),
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_ticket_id_seq" OWNED BY "ops_ticket"."id";
+ALTER TABLE "ops_ticket" ALTER COLUMN "id" SET DEFAULT nextval('ops_ticket_id_seq'::regclass);
+COMMENT ON COLUMN "ops_ticket"."ticket_no" IS '工单号';
+COMMENT ON COLUMN "ops_ticket"."type_id" IS '类型ID';
+COMMENT ON COLUMN "ops_ticket"."type_name" IS '类型名快照';
+COMMENT ON COLUMN "ops_ticket"."title" IS '标题';
+COMMENT ON COLUMN "ops_ticket"."content" IS '申请说明/详情';
+COMMENT ON COLUMN "ops_ticket"."extra" IS '扩展字段JSON';
+COMMENT ON COLUMN "ops_ticket"."priority" IS '优先级（low/normal/high/urgent）';
+COMMENT ON COLUMN "ops_ticket"."status" IS '状态';
+COMMENT ON COLUMN "ops_ticket"."applicant_id" IS '申请人用户ID';
+COMMENT ON COLUMN "ops_ticket"."applicant_name" IS '申请人用户名快照';
+COMMENT ON COLUMN "ops_ticket"."flow_id" IS '提交时绑定的流程ID';
+COMMENT ON COLUMN "ops_ticket"."flow_name" IS '流程名快照';
+COMMENT ON COLUMN "ops_ticket"."round" IS '审批轮次';
+COMMENT ON COLUMN "ops_ticket"."current_node_id" IS '当前激活审批节点实例ID';
+COMMENT ON COLUMN "ops_ticket"."current_node_seq" IS '当前节点序号';
+COMMENT ON COLUMN "ops_ticket"."submitted_at" IS '最近一次提交时间';
+COMMENT ON COLUMN "ops_ticket"."approved_at" IS '全部审批通过时间';
+COMMENT ON COLUMN "ops_ticket"."exec_started_at" IS '开始执行时间';
+COMMENT ON COLUMN "ops_ticket"."completed_at" IS '完成时间';
+COMMENT ON COLUMN "ops_ticket"."closed_at" IS '关闭时间';
+COMMENT ON COLUMN "ops_ticket"."cancelled_at" IS '取消时间';
+COMMENT ON COLUMN "ops_ticket"."due_at" IS 'SLA截止时间';
+COMMENT ON COLUMN "ops_ticket"."sla_hours" IS '提交时的类型SLA快照';
+COMMENT ON COLUMN "ops_ticket"."need_execute" IS '提交时的类型need_execute快照';
+COMMENT ON COLUMN "ops_ticket"."allow_self_approve" IS '提交时的类型allow_self_approve快照';
+COMMENT ON COLUMN "ops_ticket"."result" IS '最终结果/执行结果说明';
+COMMENT ON COLUMN "ops_ticket"."biz_type" IS '关联业务类型（预留）';
+COMMENT ON COLUMN "ops_ticket"."biz_id" IS '关联业务主键（预留）';
+COMMENT ON COLUMN "ops_ticket"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_ticket"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_ticket"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_ticket"."remark" IS '备注';
+CREATE INDEX idx_ticket_applicant ON public.ops_ticket USING btree (applicant_id, status);
+CREATE INDEX idx_ticket_completed ON public.ops_ticket USING btree (completed_at);
+CREATE INDEX idx_ticket_created ON public.ops_ticket USING btree (created_at);
+CREATE INDEX idx_ticket_due ON public.ops_ticket USING btree (status, due_at);
+CREATE INDEX idx_ticket_status ON public.ops_ticket USING btree (status);
+CREATE INDEX idx_ticket_type ON public.ops_ticket USING btree (type_id);
+CREATE UNIQUE INDEX uk_ticket_no ON public.ops_ticket USING btree (ticket_no);
+
+DROP TABLE IF EXISTS "ops_ticket_approval_node" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_ticket_approval_node_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_ticket_approval_node" (
+    "ticket_id" integer NOT NULL,
+    "round" integer NOT NULL,
+    "seq" integer NOT NULL,
+    "name" character varying(64) NOT NULL,
+    "approve_mode" character varying(8) DEFAULT 'any'::character varying NOT NULL,
+    "approver_type" character varying(8) NOT NULL,
+    "approver_ids" character varying(1000) NOT NULL,
+    "status" character varying(16) DEFAULT 'waiting'::character varying NOT NULL,
+    "approver_id" integer DEFAULT 0 NOT NULL,
+    "approver_name" character varying(32),
+    "comment" character varying(1000),
+    "acted_at" timestamp with time zone,
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_ticket_approval_node_id_seq" OWNED BY "ops_ticket_approval_node"."id";
+ALTER TABLE "ops_ticket_approval_node" ALTER COLUMN "id" SET DEFAULT nextval('ops_ticket_approval_node_id_seq'::regclass);
+COMMENT ON COLUMN "ops_ticket_approval_node"."ticket_id" IS '工单ID';
+COMMENT ON COLUMN "ops_ticket_approval_node"."round" IS '所属审批轮次';
+COMMENT ON COLUMN "ops_ticket_approval_node"."seq" IS '本轮顺序';
+COMMENT ON COLUMN "ops_ticket_approval_node"."name" IS '节点名快照';
+COMMENT ON COLUMN "ops_ticket_approval_node"."approve_mode" IS '审批模式快照（any）';
+COMMENT ON COLUMN "ops_ticket_approval_node"."approver_type" IS '审批人类型快照（user/role）';
+COMMENT ON COLUMN "ops_ticket_approval_node"."approver_ids" IS '审批人ID串快照';
+COMMENT ON COLUMN "ops_ticket_approval_node"."status" IS '节点状态';
+COMMENT ON COLUMN "ops_ticket_approval_node"."approver_id" IS '实际处理人ID';
+COMMENT ON COLUMN "ops_ticket_approval_node"."approver_name" IS '实际处理人用户名';
+COMMENT ON COLUMN "ops_ticket_approval_node"."comment" IS '审批意见';
+COMMENT ON COLUMN "ops_ticket_approval_node"."acted_at" IS '处理时间';
+COMMENT ON COLUMN "ops_ticket_approval_node"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_ticket_approval_node"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_ticket_approval_node"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_ticket_approval_node"."remark" IS '备注';
+CREATE INDEX idx_node_status ON public.ops_ticket_approval_node USING btree (status);
+CREATE INDEX idx_node_ticket_status ON public.ops_ticket_approval_node USING btree (ticket_id, status);
+CREATE UNIQUE INDEX uk_node_ticket_round_seq ON public.ops_ticket_approval_node USING btree (ticket_id, round, seq);
+
+DROP TABLE IF EXISTS "ops_ticket_comment" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_ticket_comment_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_ticket_comment" (
+    "ticket_id" integer NOT NULL,
+    "user_id" integer NOT NULL,
+    "user_name" character varying(32) NOT NULL,
+    "content" character varying(2000) NOT NULL,
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_ticket_comment_id_seq" OWNED BY "ops_ticket_comment"."id";
+ALTER TABLE "ops_ticket_comment" ALTER COLUMN "id" SET DEFAULT nextval('ops_ticket_comment_id_seq'::regclass);
+COMMENT ON COLUMN "ops_ticket_comment"."ticket_id" IS '工单ID';
+COMMENT ON COLUMN "ops_ticket_comment"."user_id" IS '评论人ID';
+COMMENT ON COLUMN "ops_ticket_comment"."user_name" IS '评论人用户名';
+COMMENT ON COLUMN "ops_ticket_comment"."content" IS '内容';
+COMMENT ON COLUMN "ops_ticket_comment"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_ticket_comment"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_ticket_comment"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_ticket_comment"."remark" IS '备注';
+CREATE INDEX idx_comment_ticket ON public.ops_ticket_comment USING btree (ticket_id, created_at);
+
+DROP TABLE IF EXISTS "ops_ticket_flow" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_ticket_flow_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_ticket_flow" (
+    "name" character varying(64) NOT NULL,
+    "description" character varying(500),
+    "enabled" character varying(1) DEFAULT '1'::character varying NOT NULL,
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_ticket_flow_id_seq" OWNED BY "ops_ticket_flow"."id";
+ALTER TABLE "ops_ticket_flow" ALTER COLUMN "id" SET DEFAULT nextval('ops_ticket_flow_id_seq'::regclass);
+COMMENT ON COLUMN "ops_ticket_flow"."name" IS '流程名称';
+COMMENT ON COLUMN "ops_ticket_flow"."description" IS '说明';
+COMMENT ON COLUMN "ops_ticket_flow"."enabled" IS '启用状态（1 启用 0 停用）';
+COMMENT ON COLUMN "ops_ticket_flow"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_ticket_flow"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_ticket_flow"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_ticket_flow"."remark" IS '备注';
+
+DROP TABLE IF EXISTS "ops_ticket_flow_node" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_ticket_flow_node_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_ticket_flow_node" (
+    "flow_id" integer NOT NULL,
+    "seq" integer NOT NULL,
+    "name" character varying(64) NOT NULL,
+    "approver_type" character varying(8) NOT NULL,
+    "approver_ids" character varying(1000) NOT NULL,
+    "approve_mode" character varying(8) DEFAULT 'any'::character varying NOT NULL,
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_ticket_flow_node_id_seq" OWNED BY "ops_ticket_flow_node"."id";
+ALTER TABLE "ops_ticket_flow_node" ALTER COLUMN "id" SET DEFAULT nextval('ops_ticket_flow_node_id_seq'::regclass);
+COMMENT ON COLUMN "ops_ticket_flow_node"."flow_id" IS '所属流程ID';
+COMMENT ON COLUMN "ops_ticket_flow_node"."seq" IS '串行顺序（1..n）';
+COMMENT ON COLUMN "ops_ticket_flow_node"."name" IS '节点名称';
+COMMENT ON COLUMN "ops_ticket_flow_node"."approver_type" IS '审批人类型（user/role）';
+COMMENT ON COLUMN "ops_ticket_flow_node"."approver_ids" IS '规范化审批人ID串（,1,5,）';
+COMMENT ON COLUMN "ops_ticket_flow_node"."approve_mode" IS '审批模式（any 或签）';
+COMMENT ON COLUMN "ops_ticket_flow_node"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_ticket_flow_node"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_ticket_flow_node"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_ticket_flow_node"."remark" IS '备注';
+CREATE INDEX idx_flow_node_flow ON public.ops_ticket_flow_node USING btree (flow_id);
+CREATE UNIQUE INDEX uk_flow_node_seq ON public.ops_ticket_flow_node USING btree (flow_id, seq);
+
+DROP TABLE IF EXISTS "ops_ticket_record" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_ticket_record_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_ticket_record" (
+    "ticket_id" integer NOT NULL,
+    "round" integer DEFAULT 0 NOT NULL,
+    "node_id" integer DEFAULT 0 NOT NULL,
+    "node_name" character varying(64),
+    "action" character varying(24) NOT NULL,
+    "from_status" character varying(16),
+    "to_status" character varying(16),
+    "operator_id" integer NOT NULL,
+    "operator_name" character varying(32) NOT NULL,
+    "comment" character varying(1000),
+    "dedup_key" character varying(64) NOT NULL,
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_ticket_record_id_seq" OWNED BY "ops_ticket_record"."id";
+ALTER TABLE "ops_ticket_record" ALTER COLUMN "id" SET DEFAULT nextval('ops_ticket_record_id_seq'::regclass);
+COMMENT ON COLUMN "ops_ticket_record"."ticket_id" IS '工单ID';
+COMMENT ON COLUMN "ops_ticket_record"."round" IS '审批轮次';
+COMMENT ON COLUMN "ops_ticket_record"."node_id" IS '审批节点实例ID（工单级动作为0）';
+COMMENT ON COLUMN "ops_ticket_record"."node_name" IS '节点名快照';
+COMMENT ON COLUMN "ops_ticket_record"."action" IS '动作';
+COMMENT ON COLUMN "ops_ticket_record"."from_status" IS '动作前工单状态';
+COMMENT ON COLUMN "ops_ticket_record"."to_status" IS '动作后工单状态';
+COMMENT ON COLUMN "ops_ticket_record"."operator_id" IS '操作人ID';
+COMMENT ON COLUMN "ops_ticket_record"."operator_name" IS '操作人用户名';
+COMMENT ON COLUMN "ops_ticket_record"."comment" IS '意见/原因';
+COMMENT ON COLUMN "ops_ticket_record"."dedup_key" IS '幂等键';
+COMMENT ON COLUMN "ops_ticket_record"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_ticket_record"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_ticket_record"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_ticket_record"."remark" IS '备注';
+CREATE INDEX idx_record_operator ON public.ops_ticket_record USING btree (operator_id, action);
+CREATE INDEX idx_record_ticket ON public.ops_ticket_record USING btree (ticket_id, created_at);
+CREATE UNIQUE INDEX uk_record_dedup ON public.ops_ticket_record USING btree (dedup_key);
+
+DROP TABLE IF EXISTS "ops_ticket_type" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_ticket_type_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_ticket_type" (
+    "code" character varying(32) NOT NULL,
+    "name" character varying(64) NOT NULL,
+    "description" character varying(500),
+    "icon" character varying(64),
+    "need_execute" character varying(1) DEFAULT '1'::character varying NOT NULL,
+    "allow_self_approve" character varying(1) DEFAULT '0'::character varying NOT NULL,
+    "executor" character varying(32) DEFAULT 'none'::character varying NOT NULL,
+    "exec_config" text,
+    "sla_hours" integer DEFAULT 0 NOT NULL,
+    "flow_id" integer DEFAULT 0 NOT NULL,
+    "sort" integer DEFAULT 1 NOT NULL,
+    "enabled" character varying(1) DEFAULT '1'::character varying NOT NULL,
+    "builtin" character varying(1) DEFAULT '0'::character varying NOT NULL,
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_ticket_type_id_seq" OWNED BY "ops_ticket_type"."id";
+ALTER TABLE "ops_ticket_type" ALTER COLUMN "id" SET DEFAULT nextval('ops_ticket_type_id_seq'::regclass);
+COMMENT ON COLUMN "ops_ticket_type"."code" IS '类型编码';
+COMMENT ON COLUMN "ops_ticket_type"."name" IS '显示名';
+COMMENT ON COLUMN "ops_ticket_type"."description" IS '说明';
+COMMENT ON COLUMN "ops_ticket_type"."icon" IS '展示图标';
+COMMENT ON COLUMN "ops_ticket_type"."need_execute" IS '审批通过后需执行（1 是 0 否）';
+COMMENT ON COLUMN "ops_ticket_type"."allow_self_approve" IS '允许申请人自审（1 是 0 否）';
+COMMENT ON COLUMN "ops_ticket_type"."executor" IS '执行器标识（预留）';
+COMMENT ON COLUMN "ops_ticket_type"."exec_config" IS '执行器参数JSON（预留，仅保存）';
+COMMENT ON COLUMN "ops_ticket_type"."sla_hours" IS 'SLA时限（小时，0不限）';
+COMMENT ON COLUMN "ops_ticket_type"."flow_id" IS '绑定审批流程ID';
+COMMENT ON COLUMN "ops_ticket_type"."sort" IS '排序（升序）';
+COMMENT ON COLUMN "ops_ticket_type"."enabled" IS '启用状态（1 启用 0 停用）';
+COMMENT ON COLUMN "ops_ticket_type"."builtin" IS '内置类型（1 是 0 否）';
+COMMENT ON COLUMN "ops_ticket_type"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_ticket_type"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_ticket_type"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_ticket_type"."remark" IS '备注';
+CREATE INDEX idx_ticket_type_enabled ON public.ops_ticket_type USING btree (enabled, sort);
+CREATE UNIQUE INDEX uk_ticket_type_code ON public.ops_ticket_type USING btree (code);
+
 DROP TABLE IF EXISTS "ops_user_instance_auth" CASCADE;
 CREATE TABLE "ops_user_instance_auth" (
     "user_id" integer NOT NULL,
@@ -1083,8 +1750,6 @@ CREATE TABLE "sys_login_log" (
     "user_id" integer DEFAULT 0,
     "result" smallint DEFAULT 0,
     "reason" character varying(255),
-    "pwd_length" integer DEFAULT 0,
-    "pwd_flags" character varying(128),
     "ip_addr" character varying(64),
     "location" character varying(128),
     "user_agent" character varying(512),
@@ -1092,7 +1757,9 @@ CREATE TABLE "sys_login_log" (
     "os" character varying(64),
     "platform" character varying(32),
     "dept_id" integer DEFAULT 0,
-    "created_at" timestamp with time zone
+    "created_at" timestamp with time zone,
+    "pwd_length" integer DEFAULT 0,
+    "pwd_flags" character varying(128)
 );
 ALTER SEQUENCE "sys_login_log_id_seq" OWNED BY "sys_login_log"."id";
 ALTER TABLE "sys_login_log" ALTER COLUMN "id" SET DEFAULT nextval('sys_login_log_id_seq'::regclass);
@@ -1100,8 +1767,6 @@ COMMENT ON COLUMN "sys_login_log"."user_name" IS '登录用户名';
 COMMENT ON COLUMN "sys_login_log"."user_id" IS '用户ID（用户不存在时为0）';
 COMMENT ON COLUMN "sys_login_log"."result" IS '结果（0 失败 1 成功 2 登出 3 待验证）';
 COMMENT ON COLUMN "sys_login_log"."reason" IS '失败原因';
-COMMENT ON COLUMN "sys_login_log"."pwd_length" IS '本次提交口令的字符数（仅失败记录，明文不入库）';
-COMMENT ON COLUMN "sys_login_log"."pwd_flags" IS '口令特征标记（首尾含空格/含全角字符等，不可还原为明文）';
 COMMENT ON COLUMN "sys_login_log"."ip_addr" IS '来源IP';
 COMMENT ON COLUMN "sys_login_log"."location" IS '来源IP归属（预留）';
 COMMENT ON COLUMN "sys_login_log"."user_agent" IS '客户端UA';
@@ -1110,6 +1775,8 @@ COMMENT ON COLUMN "sys_login_log"."os" IS '操作系统';
 COMMENT ON COLUMN "sys_login_log"."platform" IS '登录端（web/bastion）';
 COMMENT ON COLUMN "sys_login_log"."dept_id" IS '部门ID';
 COMMENT ON COLUMN "sys_login_log"."created_at" IS '登录时间';
+COMMENT ON COLUMN "sys_login_log"."pwd_length" IS '本次提交口令的字符数（仅失败记录，明文不入库）';
+COMMENT ON COLUMN "sys_login_log"."pwd_flags" IS '口令特征标记（首尾含空格/含全角字符等，不可还原为明文）';
 CREATE INDEX idx_sys_login_log_created_at ON public.sys_login_log USING btree (created_at);
 CREATE INDEX idx_sys_login_log_ip_addr ON public.sys_login_log USING btree (ip_addr);
 CREATE INDEX idx_sys_login_log_result ON public.sys_login_log USING btree (result);
@@ -1265,7 +1932,11 @@ ALTER TABLE "sys_user_token" ALTER COLUMN "id" SET DEFAULT nextval('sys_user_tok
 
 -- 主键 / 唯一约束
 ALTER TABLE "casbin_rule" ADD CONSTRAINT "casbin_rule_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_asset_discovery_result" ADD CONSTRAINT "ops_asset_discovery_result_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_asset_discovery_task" ADD CONSTRAINT "ops_asset_discovery_task_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_cert_alert_rule" ADD CONSTRAINT "ops_cert_alert_rule_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_cert_deploy_task" ADD CONSTRAINT "ops_cert_deploy_task_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_cert_issue_task" ADD CONSTRAINT "ops_cert_issue_task_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_cmdb_asset" ADD CONSTRAINT "ops_cmdb_asset_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_cmdb_change_log" ADD CONSTRAINT "ops_cmdb_change_log_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_cmdb_relation" ADD CONSTRAINT "ops_cmdb_relation_pkey" PRIMARY KEY (id);
@@ -1273,6 +1944,11 @@ ALTER TABLE "ops_cmdb_subnet" ADD CONSTRAINT "ops_cmdb_subnet_pkey" PRIMARY KEY 
 ALTER TABLE "ops_cmdb_tag" ADD CONSTRAINT "ops_cmdb_tag_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_command_block_log" ADD CONSTRAINT "ops_command_block_log_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_dangerous_command" ADD CONSTRAINT "ops_dangerous_command_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_db_backup_policy" ADD CONSTRAINT "ops_db_backup_policy_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_db_backup_record" ADD CONSTRAINT "ops_db_backup_record_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_db_instance" ADD CONSTRAINT "ops_db_instance_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_db_metric" ADD CONSTRAINT "ops_db_metric_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_db_query_log" ADD CONSTRAINT "ops_db_query_log_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_execution_hosts" ADD CONSTRAINT "ops_execution_hosts_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_group" ADD CONSTRAINT "ops_group_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_group" ADD CONSTRAINT "uni_ops_group_name" UNIQUE (name);
@@ -1282,6 +1958,7 @@ ALTER TABLE "ops_key" ADD CONSTRAINT "ops_key_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_log_alert_rule" ADD CONSTRAINT "ops_log_alert_rule_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_log_source" ADD CONSTRAINT "ops_log_source_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_monitor_alert_event" ADD CONSTRAINT "ops_monitor_alert_event_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_monitor_group_rule" ADD CONSTRAINT "ops_monitor_group_rule_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_monitor_notify_channel" ADD CONSTRAINT "ops_monitor_notify_channel_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_monitor_notify_log" ADD CONSTRAINT "ops_monitor_notify_log_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_monitor_rule" ADD CONSTRAINT "ops_monitor_rule_pkey" PRIMARY KEY (id);
@@ -1293,6 +1970,13 @@ ALTER TABLE "ops_step_executions" ADD CONSTRAINT "ops_step_executions_pkey" PRIM
 ALTER TABLE "ops_task_executions" ADD CONSTRAINT "ops_task_executions_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_task_pipelines" ADD CONSTRAINT "ops_task_pipelines_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_task_templates" ADD CONSTRAINT "ops_task_templates_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_ticket" ADD CONSTRAINT "ops_ticket_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_ticket_approval_node" ADD CONSTRAINT "ops_ticket_approval_node_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_ticket_comment" ADD CONSTRAINT "ops_ticket_comment_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_ticket_flow" ADD CONSTRAINT "ops_ticket_flow_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_ticket_flow_node" ADD CONSTRAINT "ops_ticket_flow_node_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_ticket_record" ADD CONSTRAINT "ops_ticket_record_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_ticket_type" ADD CONSTRAINT "ops_ticket_type_pkey" PRIMARY KEY (id);
 ALTER TABLE "sys_dept" ADD CONSTRAINT "sys_dept_pkey" PRIMARY KEY (id);
 ALTER TABLE "sys_dept" ADD CONSTRAINT "uni_sys_dept_name" UNIQUE (name);
 ALTER TABLE "sys_log" ADD CONSTRAINT "sys_log_pkey" PRIMARY KEY (id);

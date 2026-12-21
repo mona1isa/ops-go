@@ -164,10 +164,16 @@
 
 ### 8. 工单系统
 
-- [ ] 工单流程引擎（申请→审批→执行→确认→关闭）
-- [ ] 工单类型（权限申请、资源申请、故障处理、变更申请）
-- [ ] 工单 SLA 管理
-- [ ] 工单统计与报表
+- [x] 工单流程引擎（申请→审批→执行→确认→关闭）（2026-12-21）
+  - 已实现：后端 `models/ops_ticket_*.go`（7 表，`models/setup.go` AutoMigrate 注册）、`services/ticket/`、`controllers/ticket/`、`routers/ticket_router.go`（32 个静态 POST）、`services/ticket/menu_seed.go`（33 条菜单/按钮种子）；`main.go` 在 `SyncRolePolicies` 之前调用 `InitTicketBaseData()` 与 `InitTicketMenu()`。状态机覆盖 draft/pending/approving/approved/rejected/executing/completed/closed/cancelled；创建/编辑/删除草稿、提交、多级串行审批（按用户/角色、或签、自审开关）、驳回/撤回/取消、开始执行/完成/关闭、评论与时间线。
+  - 前端：`ops-go-ui/src/api/ticket/index.ts`、`ops-go-ui/src/views/ticket/{mine,todo,all,type,flow}/` 与 `ops-go-ui/src/views/ticket/components/`（详情抽屉、表单弹框、审批弹框、动作与字典）；设计口径见 `ops-go/docs/ticket-workflow-design.md` v1.1。
+- [x] 工单类型（权限申请、资源申请、故障处理、变更申请）（2026-12-21）
+  - 已实现：内置 4 类（`permission`/`resource`/`incident`/`change`）+ 自定义类型，支持 CRUD/启停/下拉（`services/ticket/type_service.go`、`controllers/ticket/ticket_type_controller.go`、`ops-go-ui/src/views/ticket/type/`）；`code` 创建后不可修改（内置与自定义类型一致）；默认流程「默认一级审批」与内置类型种子幂等写入。
+- [x] 工单 SLA 管理（2026-12-21）
+  - 已实现：类型 `sla_hours`（上限 8760 小时）在提交时写入工单 `due_at` 与快照 `sla_hours`，列表/详情返回 `overdue`/`overdueCompleted` 与「仅看超时」筛选（`services/ticket/ticket_service.go`、`state.go`）；超时数量纳入统计概览。
+- [x] 工单统计与报表（2026-12-21）
+  - 已实现：`/api/ticket/stats/overview`（状态/类型分布、平均审批/处理时长、超时数量）与 `/api/ticket/stats/trend`（新建按 `created_at`、完成按 `completed_at` 按天趋势，时间窗上限 366 天）；前端 `ops-go-ui/src/views/ticket/stats/`；导出报表不在本期范围。
+- 验证与局限（2026-12-21）：测试证据为 `ops-go/services/ticket/*_test.go`（18 用例）与 `ops-go/services/system/sys_user_perms_test.go`，QA 复验结论「可交付」；DDL 快照 `ops-go/sql/ops-go.sql`、`ops-go/sql/ops-go-pg.sql` 已同步 7 张工单表。局限：本期未做与主机授权 / 任务执行 / SQL / 证书部署的自动执行联动（仅预留 `executor`/`exec_config` 与 `biz_type`/`biz_id`/`extra` 扩展点）；线上工单表为空，未做端到端写入流程验证；线上索引迁移将在下次重启服务时自动执行；工单审批人 / 流程配置依赖用户 / 角色查询接口权限（`/api/user/page`、`/api/role/list` 对应权限）。
 
 ### 9. 变更管理
 
@@ -295,6 +301,23 @@
 ---
 
 ## 缺陷修复记录
+
+### 工单/审批流程模块交付与 QA 修复（2026-12-21）
+
+**交付**：第 8 节工单系统已按 `ops-go/docs/ticket-workflow-design.md` v1.1 实现并交付（后端 7 表、`services/ticket/`、`controllers/ticket/`、32 个静态 POST、33 条菜单种子；前端 6 个页面与共享组件），QA 复验结论「可交付」；实现范围、验证与局限见第 8 节。
+
+**QA 修复要点**：
+
+- **流程编辑停用校验**：`services/ticket/flow_service.go` 的 `Edit` 在流程改为停用（`enabled='0'`）时复用 `Toggle` 的停用校验（`ensureFlowCanDisable`），被启用中的工单类型引用时拒绝；编辑时事务内硬删旧节点（物理删除）再插新节点，避免模板节点保留历史 ID。
+- **列表快照字段**：`controllers/ticket/api/ticket_response.go` 的 `TicketRow` 返回 `needExecute`、`allowSelfApprove`、`slaHours`，取自工单表快照而非类型当前配置；`TicketDetailResponse` 内嵌 `TicketRow`，详情与列表字段一致。
+- **完成权限**：完成动作权限点为 `ticket:complete`（`services/ticket/menu_seed.go` 完成按钮与 `state.go` 的 `PermTicketComplete`），开始执行仍为 `ticket:execute`；`actions.canComplete` / `canStartExecute` 分别校验对应权限点，接口层由 Casbin 拦截。
+- **复合索引**：`idx_record_ticket`、`idx_comment_ticket` 统一为 `(ticket_id, created_at)` 复合索引；`services/ticket/type_service.go` 的 `ensureTicketIndexes()`（启动时由 `InitTicketBaseData()` 调用）检测到旧单列索引后幂等删除并重建复合索引，兼容 MySQL/PostgreSQL。
+- **趋势窗口与 SLA 上限**：`stats/trend` 新建趋势按 `created_at`、完成趋势按 `completed_at` 过滤/分组；时间窗上限 366 天，按 Unix 秒整数比较避免差值溢出；类型 SLA 上限 8760 小时（`services/ticket/state.go` 的 `MaxSlaHours`）。
+- **类型编码不可改**：`services/ticket/type_service.go` 对所有已有类型（内置与自定义）拒绝修改 `code`，返回「类型编码创建后不可修改」。
+- **工单正文列类型**：`ops_ticket.content` 为 MySQL `longtext` / PostgreSQL `text`（`models/ops_ticket.go` 的 `type:longtext` 经 `models/pgdialect.go` 映射），服务层保留 20000 字符上限校验。
+- **权限点来源与角色范围**：`services/system/sys_user_service.go` 的 `GetUserPerms` 由仅返回 F 按钮改为返回 C 页面 + F 按钮权限点（M 目录不返回），供工单 `Actor.IsTicketAdmin` 判定 `ticket:all:list`，语义由 `services/system/sys_user_perms_test.go` 覆盖；工单 `LoadActor` 的角色匹配仅取启用角色（`sys_role.status='1'`）。
+
+**验证与局限**：测试证据为 `services/ticket/*_test.go`（18 用例）与 `services/system/sys_user_perms_test.go`，QA 复验结论「可交付」；线上工单表为空，未做端到端写入流程验证；索引迁移在下次重启服务时自动执行；与主机授权/任务执行/SQL/证书部署的自动执行联动未接入，仅预留扩展点；流程审批人配置依赖 `/api/user/page`、`/api/role/list` 接口权限。
 
 ### 幽灵会话清理与 JWT 滑动续期（2026-12-04）
 

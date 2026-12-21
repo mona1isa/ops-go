@@ -5,11 +5,13 @@ import (
 	"github.com/zhany/ops-go/controllers/instance"
 	"github.com/zhany/ops-go/routers"
 	cmdbService "github.com/zhany/ops-go/services/cmdb"
+	configService "github.com/zhany/ops-go/services/configmgmt"
 	databaseService "github.com/zhany/ops-go/services/database"
 	instanceService "github.com/zhany/ops-go/services/instance"
 	logService "github.com/zhany/ops-go/services/logs"
 	monitorService "github.com/zhany/ops-go/services/monitor"
 	systemService "github.com/zhany/ops-go/services/system"
+	ticketService "github.com/zhany/ops-go/services/ticket"
 	"log"
 	"os"
 )
@@ -52,6 +54,12 @@ func main() {
 	go monitorService.NewEvaluatorService().Start()
 	// 初始化日志中心菜单
 	logService.InitLogMenu()
+	// 初始化工单模块基础数据（默认流程/内置类型/索引）与菜单权限，必须在 SyncRolePolicies 之前
+	ticketService.InitTicketBaseData()
+	ticketService.InitTicketMenu()
+	// 初始化配置管理菜单与按钮权限，并恢复上次进程遗留的执行中任务，必须在 SyncRolePolicies 之前
+	configService.InitConfigMenu()
+	configService.RecoverInterruptedTasks()
 	// 按 sys_role_menu 补齐各角色的 Casbin 策略，使种子新增的菜单/按钮对非超管角色立即可用
 	systemService.SyncRolePolicies()
 	// 启动日志采集服务（SSH 增量拉取 → Loki）

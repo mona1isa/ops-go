@@ -64,6 +64,10 @@ func LogMiddleware() gin.HandlerFunc {
 				marshal, err := json.Marshal(&r)
 				sysLog.Params = string(marshal)
 			}
+			// 变量集新增/编辑请求可能携带敏感变量明文，写审计日志前先脱敏（sensitive=true 的 value 替换为 ******）
+			if strings.Contains(sysLog.RequestUri, "/api/config/varset/") {
+				sysLog.Params = maskConfigVarSetParams(reqBody)
+			}
 
 			respBody := writer.body.String()
 			sysLog.Resp = respBody
@@ -123,4 +127,48 @@ func truncate(value string, max int) string {
 		return value
 	}
 	return string(runes[:max])
+}
+
+// maskConfigVarSetParams 对 /api/config/varset/* 请求体中的敏感变量值脱敏后再写入 sys_log。
+// 解析失败时整体丢弃请求体内容，避免把可能含明文的原始 body 写入审计日志。
+func maskConfigVarSetParams(reqBody []byte) string {
+	trimmed := strings.TrimSpace(string(reqBody))
+	if trimmed == "" {
+		return ""
+	}
+	dec := json.NewDecoder(strings.NewReader(trimmed))
+	dec.UseNumber()
+	var payload map[string]any
+	if err := dec.Decode(&payload); err != nil {
+		return "[请求体已脱敏：无法解析]"
+	}
+	varsRaw, exists := payload["vars"]
+	if !exists || varsRaw == nil {
+		return trimmed
+	}
+	varsArr, ok := varsRaw.([]any)
+	if !ok {
+		return "[请求体已脱敏：无法解析]"
+	}
+	for _, item := range varsArr {
+		row, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		sensitive := false
+		switch v := row["sensitive"].(type) {
+		case bool:
+			sensitive = v
+		case string:
+			sensitive = v == "true" || v == "1"
+		}
+		if sensitive {
+			row["value"] = "******"
+		}
+	}
+	masked, err := json.Marshal(payload)
+	if err != nil {
+		return "[请求体已脱敏：无法解析]"
+	}
+	return string(masked)
 }

@@ -1,5 +1,5 @@
--- Ops-Go 数据库初始化 DDL（由 cmd/sqldump 从运行库导出，共 41 张表）
--- 生成时间: 2026-10-20 17:03:37（ops_command_block_log 为 2026-10-23 手工补入：运行库已切到 PostgreSQL，cmd/sqldump 只认 MySQL DSN，下次连到 MySQL 运行库时重新导出即可覆盖；ops_cert_alert_rule 为 2026-10-23 手工补入：证书到期告警功能新增表，重启后由 GORM AutoMigrate 建表；sys_login_log.pwd_length / pwd_flags 为 2026-10-26 手工补入：登录日志口令特征列，同样由 AutoMigrate 落地）
+-- Ops-Go 数据库初始化 DDL（由 cmd/sqldump 从运行库导出，共 48 张表）
+-- 生成时间: 2026-10-20 17:03:37（ops_command_block_log 为 2026-10-23 手工补入：运行库已切到 PostgreSQL，cmd/sqldump 只认 MySQL DSN，下次连到 MySQL 运行库时重新导出即可覆盖；ops_cert_alert_rule 为 2026-10-23 手工补入：证书到期告警功能新增表，重启后由 GORM AutoMigrate 建表；sys_login_log.pwd_length / pwd_flags 为 2026-10-26 手工补入：登录日志口令特征列，同样由 AutoMigrate 落地；工单/审批流程模块 7 张表 ops_ticket / ops_ticket_type / ops_ticket_flow / ops_ticket_flow_node / ops_ticket_approval_node / ops_ticket_record / ops_ticket_comment 为 2026-12-21 按 GORM 模型标签手写补入：线上运行库已切 PostgreSQL，cmd/sqldump 只认 MySQL DSN，其中 idx_ticket_created 由 services/ticket 启动初始化创建；2026-12-21 按 W8 手工同步：ops_ticket.content 改为 longtext，idx_record_ticket / idx_comment_ticket 改为 (ticket_id, created_at) 复合索引）
 -- 执行: mysql -u<user> -p < ops-go.sql
 -- 说明: 应用启动时 GORM AutoMigrate 也会建表，本文件供全新环境一键初始化
 
@@ -597,6 +597,185 @@ CREATE TABLE `ops_task_templates` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=6 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+DROP TABLE IF EXISTS `ops_ticket`;
+CREATE TABLE `ops_ticket` (
+  `ticket_no` varchar(32) COLLATE utf8mb4_general_ci NOT NULL COMMENT '工单号',
+  `type_id` int NOT NULL COMMENT '类型ID',
+  `type_name` varchar(64) COLLATE utf8mb4_general_ci NOT NULL COMMENT '类型名快照',
+  `title` varchar(128) COLLATE utf8mb4_general_ci NOT NULL COMMENT '标题',
+  `content` longtext COLLATE utf8mb4_general_ci COMMENT '申请说明/详情',
+  `extra` text COLLATE utf8mb4_general_ci COMMENT '扩展字段JSON',
+  `priority` varchar(8) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'normal' COMMENT '优先级（low/normal/high/urgent）',
+  `status` varchar(16) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'draft' COMMENT '状态',
+  `applicant_id` int NOT NULL COMMENT '申请人用户ID',
+  `applicant_name` varchar(32) COLLATE utf8mb4_general_ci NOT NULL COMMENT '申请人用户名快照',
+  `flow_id` int NOT NULL DEFAULT '0' COMMENT '提交时绑定的流程ID',
+  `flow_name` varchar(64) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '流程名快照',
+  `round` int NOT NULL DEFAULT '0' COMMENT '审批轮次',
+  `current_node_id` int NOT NULL DEFAULT '0' COMMENT '当前激活审批节点实例ID',
+  `current_node_seq` int NOT NULL DEFAULT '0' COMMENT '当前节点序号',
+  `submitted_at` datetime(3) DEFAULT NULL COMMENT '最近一次提交时间',
+  `approved_at` datetime(3) DEFAULT NULL COMMENT '全部审批通过时间',
+  `exec_started_at` datetime(3) DEFAULT NULL COMMENT '开始执行时间',
+  `completed_at` datetime(3) DEFAULT NULL COMMENT '完成时间',
+  `closed_at` datetime(3) DEFAULT NULL COMMENT '关闭时间',
+  `cancelled_at` datetime(3) DEFAULT NULL COMMENT '取消时间',
+  `due_at` datetime(3) DEFAULT NULL COMMENT 'SLA截止时间',
+  `sla_hours` int NOT NULL DEFAULT '0' COMMENT '提交时的类型SLA快照',
+  `need_execute` varchar(1) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '1' COMMENT '提交时的类型need_execute快照',
+  `allow_self_approve` varchar(1) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '0' COMMENT '提交时的类型allow_self_approve快照',
+  `result` varchar(1000) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '最终结果/执行结果说明',
+  `biz_type` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '关联业务类型（预留）',
+  `biz_id` varchar(64) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '关联业务主键（预留）',
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `created_at` datetime(3) DEFAULT NULL,
+  `updated_at` datetime(3) DEFAULT NULL,
+  `create_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '创建人ID',
+  `update_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '修改人ID',
+  `del_flag` varchar(1) COLLATE utf8mb4_general_ci DEFAULT '0' COMMENT '删除标识（0正常 1 已删除）',
+  `remark` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '备注',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_ticket_no` (`ticket_no`),
+  KEY `idx_ticket_type` (`type_id`),
+  KEY `idx_ticket_status` (`status`),
+  KEY `idx_ticket_applicant` (`applicant_id`,`status`),
+  KEY `idx_ticket_due` (`status`,`due_at`),
+  KEY `idx_ticket_completed` (`completed_at`),
+  KEY `idx_ticket_created` (`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+DROP TABLE IF EXISTS `ops_ticket_approval_node`;
+CREATE TABLE `ops_ticket_approval_node` (
+  `ticket_id` int NOT NULL COMMENT '工单ID',
+  `round` int NOT NULL COMMENT '所属审批轮次',
+  `seq` int NOT NULL COMMENT '本轮顺序',
+  `name` varchar(64) COLLATE utf8mb4_general_ci NOT NULL COMMENT '节点名快照',
+  `approve_mode` varchar(8) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'any' COMMENT '审批模式快照（any）',
+  `approver_type` varchar(8) COLLATE utf8mb4_general_ci NOT NULL COMMENT '审批人类型快照（user/role）',
+  `approver_ids` varchar(1000) COLLATE utf8mb4_general_ci NOT NULL COMMENT '审批人ID串快照',
+  `status` varchar(16) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'waiting' COMMENT '节点状态',
+  `approver_id` int NOT NULL DEFAULT '0' COMMENT '实际处理人ID',
+  `approver_name` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '实际处理人用户名',
+  `comment` varchar(1000) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '审批意见',
+  `acted_at` datetime(3) DEFAULT NULL COMMENT '处理时间',
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `created_at` datetime(3) DEFAULT NULL,
+  `updated_at` datetime(3) DEFAULT NULL,
+  `create_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '创建人ID',
+  `update_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '修改人ID',
+  `del_flag` varchar(1) COLLATE utf8mb4_general_ci DEFAULT '0' COMMENT '删除标识（0正常 1 已删除）',
+  `remark` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '备注',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_node_ticket_round_seq` (`ticket_id`,`round`,`seq`),
+  KEY `idx_node_ticket_status` (`ticket_id`,`status`),
+  KEY `idx_node_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+DROP TABLE IF EXISTS `ops_ticket_comment`;
+CREATE TABLE `ops_ticket_comment` (
+  `ticket_id` int NOT NULL COMMENT '工单ID',
+  `user_id` int NOT NULL COMMENT '评论人ID',
+  `user_name` varchar(32) COLLATE utf8mb4_general_ci NOT NULL COMMENT '评论人用户名',
+  `content` varchar(2000) COLLATE utf8mb4_general_ci NOT NULL COMMENT '内容',
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `created_at` datetime(3) DEFAULT NULL,
+  `updated_at` datetime(3) DEFAULT NULL,
+  `create_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '创建人ID',
+  `update_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '修改人ID',
+  `del_flag` varchar(1) COLLATE utf8mb4_general_ci DEFAULT '0' COMMENT '删除标识（0正常 1 已删除）',
+  `remark` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '备注',
+  PRIMARY KEY (`id`),
+  KEY `idx_comment_ticket` (`ticket_id`,`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+DROP TABLE IF EXISTS `ops_ticket_flow`;
+CREATE TABLE `ops_ticket_flow` (
+  `name` varchar(64) COLLATE utf8mb4_general_ci NOT NULL COMMENT '流程名称',
+  `description` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '说明',
+  `enabled` varchar(1) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '1' COMMENT '启用状态（1 启用 0 停用）',
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `created_at` datetime(3) DEFAULT NULL,
+  `updated_at` datetime(3) DEFAULT NULL,
+  `create_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '创建人ID',
+  `update_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '修改人ID',
+  `del_flag` varchar(1) COLLATE utf8mb4_general_ci DEFAULT '0' COMMENT '删除标识（0正常 1 已删除）',
+  `remark` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '备注',
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+DROP TABLE IF EXISTS `ops_ticket_flow_node`;
+CREATE TABLE `ops_ticket_flow_node` (
+  `flow_id` int NOT NULL COMMENT '所属流程ID',
+  `seq` int NOT NULL COMMENT '串行顺序（1..n）',
+  `name` varchar(64) COLLATE utf8mb4_general_ci NOT NULL COMMENT '节点名称',
+  `approver_type` varchar(8) COLLATE utf8mb4_general_ci NOT NULL COMMENT '审批人类型（user/role）',
+  `approver_ids` varchar(1000) COLLATE utf8mb4_general_ci NOT NULL COMMENT '规范化审批人ID串（,1,5,）',
+  `approve_mode` varchar(8) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'any' COMMENT '审批模式（any 或签）',
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `created_at` datetime(3) DEFAULT NULL,
+  `updated_at` datetime(3) DEFAULT NULL,
+  `create_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '创建人ID',
+  `update_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '修改人ID',
+  `del_flag` varchar(1) COLLATE utf8mb4_general_ci DEFAULT '0' COMMENT '删除标识（0正常 1 已删除）',
+  `remark` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '备注',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_flow_node_seq` (`flow_id`,`seq`),
+  KEY `idx_flow_node_flow` (`flow_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+DROP TABLE IF EXISTS `ops_ticket_record`;
+CREATE TABLE `ops_ticket_record` (
+  `ticket_id` int NOT NULL COMMENT '工单ID',
+  `round` int NOT NULL DEFAULT '0' COMMENT '审批轮次',
+  `node_id` int NOT NULL DEFAULT '0' COMMENT '审批节点实例ID（工单级动作为0）',
+  `node_name` varchar(64) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '节点名快照',
+  `action` varchar(24) COLLATE utf8mb4_general_ci NOT NULL COMMENT '动作',
+  `from_status` varchar(16) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '动作前工单状态',
+  `to_status` varchar(16) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '动作后工单状态',
+  `operator_id` int NOT NULL COMMENT '操作人ID',
+  `operator_name` varchar(32) COLLATE utf8mb4_general_ci NOT NULL COMMENT '操作人用户名',
+  `comment` varchar(1000) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '意见/原因',
+  `dedup_key` varchar(64) COLLATE utf8mb4_general_ci NOT NULL COMMENT '幂等键',
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `created_at` datetime(3) DEFAULT NULL,
+  `updated_at` datetime(3) DEFAULT NULL,
+  `create_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '创建人ID',
+  `update_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '修改人ID',
+  `del_flag` varchar(1) COLLATE utf8mb4_general_ci DEFAULT '0' COMMENT '删除标识（0正常 1 已删除）',
+  `remark` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '备注',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_record_dedup` (`dedup_key`),
+  KEY `idx_record_ticket` (`ticket_id`,`created_at`),
+  KEY `idx_record_operator` (`operator_id`,`action`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+DROP TABLE IF EXISTS `ops_ticket_type`;
+CREATE TABLE `ops_ticket_type` (
+  `code` varchar(32) COLLATE utf8mb4_general_ci NOT NULL COMMENT '类型编码',
+  `name` varchar(64) COLLATE utf8mb4_general_ci NOT NULL COMMENT '显示名',
+  `description` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '说明',
+  `icon` varchar(64) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '展示图标',
+  `need_execute` varchar(1) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '1' COMMENT '审批通过后需执行（1 是 0 否）',
+  `allow_self_approve` varchar(1) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '0' COMMENT '允许申请人自审（1 是 0 否）',
+  `executor` varchar(32) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'none' COMMENT '执行器标识（预留）',
+  `exec_config` text COLLATE utf8mb4_general_ci COMMENT '执行器参数JSON（预留，仅保存）',
+  `sla_hours` int NOT NULL DEFAULT '0' COMMENT 'SLA时限（小时，0不限）',
+  `flow_id` int NOT NULL DEFAULT '0' COMMENT '绑定审批流程ID',
+  `sort` int NOT NULL DEFAULT '1' COMMENT '排序（升序）',
+  `enabled` varchar(1) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '1' COMMENT '启用状态（1 启用 0 停用）',
+  `builtin` varchar(1) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '0' COMMENT '内置类型（1 是 0 否）',
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `created_at` datetime(3) DEFAULT NULL,
+  `updated_at` datetime(3) DEFAULT NULL,
+  `create_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '创建人ID',
+  `update_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '修改人ID',
+  `del_flag` varchar(1) COLLATE utf8mb4_general_ci DEFAULT '0' COMMENT '删除标识（0正常 1 已删除）',
+  `remark` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '备注',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_ticket_type_code` (`code`),
+  KEY `idx_ticket_type_enabled` (`enabled`,`sort`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
 DROP TABLE IF EXISTS `ops_user_instance_auth`;
 CREATE TABLE `ops_user_instance_auth` (
   `user_id` int NOT NULL COMMENT '用户ID',
@@ -782,4 +961,3 @@ CREATE TABLE `sys_user_token` (
   `expire_at` datetime(3) DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=137 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-

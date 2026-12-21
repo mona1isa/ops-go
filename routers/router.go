@@ -36,6 +36,8 @@ func Init() *gin.Engine {
 	scriptRouter := &ScriptRouter{}
 	fileRouter := &FileRouter{}
 	dashboardRouter := &DashboardRouter{}
+	ticketRouter := &TicketRouter{}
+	configRouter := &ConfigRouter{}
 
 	userRouter.Setup(api)
 	captchaRouter.Setup(api)
@@ -60,5 +62,7 @@ func Init() *gin.Engine {
 	scriptRouter.Setup(api)
 	fileRouter.Setup(api)
 	dashboardRouter.Setup(api)
+	ticketRouter.Setup(api)
+	configRouter.Setup(api)
 	return r
 }

@@ -459,13 +459,21 @@ func UserNameScope(userName string) func(db *gorm.DB) *gorm.DB {
 	}
 }
 
-// GetUserPerms 获取用户权限
+// GetUserPerms 获取用户权限点：返回用户「启用角色」被授予的「未删除」C（页面）与 F（按钮）菜单上的 perms，
+// M（目录）菜单不返回；停用/已删除角色与已删除菜单的权限点一律不返回。
+// 页面级权限点同样可能作为服务层的数据范围判定依据
+// （例如工单模块的 ticket:all:list 挂在「全部工单」页面上，用于判定工单管理员），
+// 因此这里不能只取 F 按钮。标志列一律按字符串绑定，兼容 MySQL / PostgreSQL。
 func GetUserPerms(userId string) []string {
 	var perms []string
-	if err := models.DB.Model(&models.SysUserRole{}).Joins(""+
-		"JOIN sys_role_menu ON sys_user_role.role_id = sys_role_menu.role_id"+
-		"").Joins("JOIN sys_menu on sys_menu.id=sys_role_menu.menu_id").Where(""+
-		"sys_menu.type='F' AND sys_user_role.user_id = ?", userId).Select("sys_menu.perms").Scan(&perms).Error; err != nil {
+	if err := models.DB.Model(&models.SysUserRole{}).
+		Joins("JOIN sys_role ON sys_role.id = sys_user_role.role_id").
+		Joins("JOIN sys_role_menu ON sys_user_role.role_id = sys_role_menu.role_id").
+		Joins("JOIN sys_menu ON sys_menu.id = sys_role_menu.menu_id").
+		Where("sys_role.status = ? AND sys_role.del_flag = ? AND sys_menu.del_flag = ? "+
+			"AND sys_menu.type IN ('C','F') AND sys_user_role.user_id = ?",
+			"1", "0", "0", userId).
+		Select("sys_menu.perms").Scan(&perms).Error; err != nil {
 		log.Println("查询用户权限失败：", err)
 		return perms
 	}

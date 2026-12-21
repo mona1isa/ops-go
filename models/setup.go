@@ -126,6 +126,23 @@ func MigrateTables() []interface{} {
 		&OpsDbBackupRecord{},
 		&OpsDbMetric{},
 		&OpsSessionRecord{},
+		&OpsTicketType{},
+		&OpsTicketFlow{},
+		&OpsTicketFlowNode{},
+		&OpsTicket{},
+		&OpsTicketApprovalNode{},
+		&OpsTicketRecord{},
+		&OpsTicketComment{},
+		&OpsConfigTemplate{},
+		&OpsConfigTemplateVersion{},
+		&OpsConfigTemplateChange{},
+		&OpsConfigVarSet{},
+		&OpsConfigBinding{},
+		&OpsConfigDeployTask{},
+		&OpsConfigDeployHost{},
+		&OpsAnsiblePlaybook{},
+		&OpsAnsiblePlaybookVersion{},
+		&OpsAnsibleRun{},
 	}
 }
 

@@ -40,6 +40,7 @@ var sensitiveUriKeywords = []string{
 	"/task-pipeline", "/task-execution", "/script/",
 	"/monitor/channel", "/monitor/rule", "/monitor/target",
 	"/cmdb/asset", "/cmdb/tag", "/cmdb/relation", "/cmdb/subnet",
+	"/api/config",
 }
 
 // ClassifyOper 由请求路径推断操作模块与操作类型，并判断是否敏感操作。
@@ -80,7 +81,7 @@ func postOperType(uri string) string {
 		last = uri[idx+1:]
 	}
 	switch last {
-	case "page", "list", "detail", "info", "status", "hosts", "instant", "range", "options", "overview", "statistics", "count", "tree", "graph", "analyze", "records", "instance-keys", "available", "test", "preview", "export":
+	case "page", "list", "detail", "info", "status", "hosts", "instant", "range", "options", "overview", "trend", "statistics", "count", "tree", "graph", "analyze", "records", "instance-keys", "available", "test", "preview", "export":
 		return "query"
 	case "add", "create", "save", "import", "sync", "register":
 		return "add"
@@ -89,6 +90,8 @@ func postOperType(uri string) string {
 	case "grant", "auth", "assign", "bind", "unbind", "permission":
 		return "grant"
 	case "edit", "update", "toggle", "enable", "reset", "password", "silence", "ack", "transition", "set-tags", "publish":
+		return "edit"
+	case "approve", "reject", "withdraw", "cancel", "submit", "complete", "close", "start-execute", "confirm", "rollback", "execute":
 		return "edit"
 	}
 	return "other"
