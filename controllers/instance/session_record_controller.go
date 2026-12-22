@@ -43,6 +43,27 @@ func (c *SessionRecordController) List(ctx *gin.Context) {
 	c.Success(ctx, resp)
 }
 
+// SearchCommands 录像命令级检索
+// @Summary 在所有会话录像中检索命令
+// @Tags 会话记录
+// @Accept json
+// @Produce json
+// @Router /api/session-record/search-commands [get]
+func (c *SessionRecordController) SearchCommands(ctx *gin.Context) {
+	var req instance.CommandSearchRequest
+	if err := ctx.ShouldBindQuery(&req); err != nil {
+		c.Failure(ctx, http.StatusBadRequest, "参数错误: "+err.Error())
+		return
+	}
+	service := &instance.SessionRecordService{}
+	resp, err := service.SearchCommands(&req)
+	if err != nil {
+		c.Failure(ctx, http.StatusInternalServerError, "检索失败: "+err.Error())
+		return
+	}
+	c.Success(ctx, resp)
+}
+
 // Get 获取会话记录详情
 // @Summary 获取会话记录详情
 // @Tags 会话记录

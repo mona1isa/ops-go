@@ -14,6 +14,7 @@ func (r *SessionRecordRouter) Setup(api *gin.RouterGroup) {
 	{
 		// 注意：特定路径必须在通配路由 /:id 之前注册，否则会被错误匹配
 		group.GET("/list", controller.List)
+		group.GET("/search-commands", controller.SearchCommands)
 		group.GET("/statistics", controller.Statistics)
 		group.GET("/active", controller.ListActiveSessions)
 		group.GET("/playback/:id", controller.Playback)

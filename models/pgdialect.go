@@ -66,17 +66,10 @@ func pgTypeOfTag(tag string) (string, bool) {
 	base := lower
 	if i := strings.IndexByte(base, '('); i >= 0 {
 		base = base[:i]
-	} else {
-		// 无宽度修饰的标签里，只有整型别名和 datetime 需要改写
-		switch base {
-		case "int", "integer", "mediumint", "smallint", "tinyint", "bigint":
-			return pgIntTagBases[base], true
-		case "datetime", "timestamp":
-			return "timestamptz", true
-		default:
-			return "", false
-		}
 	}
+	// 整型别名、时间类型与 MySQL 专属文本类型，无论是否带宽度修饰都要改写。
+	// 无宽度修饰的 longtext/mediumtext 必须映射为 text，否则 PG 报
+	// type "longtext" does not exist 导致 AutoMigrate 失败。
 	if mapped, ok := pgIntTagBases[base]; ok {
 		return mapped, true
 	}

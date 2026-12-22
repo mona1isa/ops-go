@@ -17,6 +17,11 @@ recordings/
 *.swo
 
 logs
+# 上面的 logs 会误伤 services/logs/ 源码目录：显式放行该目录下的 Go 源文件
+!services/logs/
+!services/logs/*.go
+!services/logs/datasource/
+!services/logs/datasource/*.go
 nohup.out
 
 .openidea/

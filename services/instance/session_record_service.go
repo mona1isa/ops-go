@@ -29,8 +29,8 @@ type ListRequest struct {
 
 // ListResponse 会话记录列表响应
 type ListResponse struct {
-	Total int                        `json:"total"`
-	List  []models.OpsSessionRecord  `json:"list"`
+	Total int                       `json:"total"`
+	List  []models.OpsSessionRecord `json:"list"`
 }
 
 // List 查询会话记录列表
@@ -114,6 +114,87 @@ func (s *SessionRecordService) GetBySessionID(sessionID string) (*models.OpsSess
 		return nil, err
 	}
 	return &record, nil
+}
+
+// CommandSearchRequest 录像命令级检索请求。
+type CommandSearchRequest struct {
+	Keyword     string `form:"keyword" json:"keyword"`
+	UserId      int    `form:"userId" json:"userId"`
+	InstanceId  int    `form:"instanceId" json:"instanceId"`
+	StartTime   string `form:"startTime" json:"startTime"`
+	EndTime     string `form:"endTime" json:"endTime"`
+	MaxSessions int    `form:"maxSessions" json:"maxSessions"`
+}
+
+// CommandSearchResponse 录像命令检索结果。
+type CommandSearchResponse struct {
+	Total int           `json:"total"`
+	List  []CastCommand `json:"list"`
+}
+
+const commandSearchDefaultMaxSessions = 200
+const commandSearchMaxResults = 500
+
+// SearchCommands 在所有（可按条件过滤的）会话录像中检索命令。
+// 逐文件读取 .cast 并解析用户回显输入；关键词为空时不做检索直接返回空，
+// 避免全量回放带来的性能与信息泄露风险。
+func (s *SessionRecordService) SearchCommands(req *CommandSearchRequest) (*CommandSearchResponse, error) {
+	resp := &CommandSearchResponse{List: make([]CastCommand, 0)}
+	keyword := strings.TrimSpace(req.Keyword)
+	if keyword == "" {
+		return resp, nil
+	}
+	maxSessions := req.MaxSessions
+	if maxSessions <= 0 || maxSessions > commandSearchDefaultMaxSessions {
+		maxSessions = commandSearchDefaultMaxSessions
+	}
+
+	db := models.DB.Model(&models.OpsSessionRecord{}).
+		Where("recording_file != '' AND status = ?", models.SessionStatusCompleted)
+	if req.UserId > 0 {
+		db = db.Where("user_id = ?", req.UserId)
+	}
+	if req.InstanceId > 0 {
+		db = db.Where("instance_id = ?", req.InstanceId)
+	}
+	if req.StartTime != "" {
+		db = db.Where("start_time >= ?", req.StartTime)
+	}
+	if req.EndTime != "" {
+		db = db.Where("start_time <= ?", req.EndTime)
+	}
+	var records []models.OpsSessionRecord
+	if err := db.Order("start_time DESC").Limit(maxSessions).Find(&records).Error; err != nil {
+		return nil, err
+	}
+
+	lowerKeyword := strings.ToLower(keyword)
+	for i := range records {
+		record := &records[i]
+		file, err := os.Open(record.RecordingFile)
+		if err != nil {
+			log.Printf("命令检索读取录像失败 [%s]: %v", record.RecordingFile, err)
+			continue
+		}
+		events, parseErr := ParseCastEvents(file)
+		_ = file.Close()
+		if parseErr != nil {
+			log.Printf("命令检索解析录像失败 [%s]: %v", record.RecordingFile, parseErr)
+			continue
+		}
+		for _, cmd := range ReconstructCommands(events, record.StartTime) {
+			if strings.Contains(strings.ToLower(cmd.Command), lowerKeyword) {
+				cmd.SessionID = record.SessionID
+				resp.List = append(resp.List, cmd)
+				if len(resp.List) >= commandSearchMaxResults {
+					resp.Total = len(resp.List)
+					return resp, nil
+				}
+			}
+		}
+	}
+	resp.Total = len(resp.List)
+	return resp, nil
 }
 
 // Delete 删除会话记录（同时删除录像文件）
@@ -227,16 +308,16 @@ func (s *SessionRecordService) ListActiveSessions() ([]map[string]interface{}, e
 	sessions := make([]map[string]interface{}, 0, len(records))
 	for _, record := range records {
 		sessions = append(sessions, map[string]interface{}{
-			"id":            record.ID,
-			"sessionId":     record.SessionID,
-			"userId":        record.UserID,
-			"instanceId":    record.InstanceID,
-			"instanceName":  record.InstanceName,
-			"instanceIp":    record.InstanceIP,
-			"keyUser":       record.KeyUser,
-			"startTime":     record.StartTime,
-			"duration":      int(time.Since(record.StartTime).Seconds()),
-			"status":        record.Status,
+			"id":           record.ID,
+			"sessionId":    record.SessionID,
+			"userId":       record.UserID,
+			"instanceId":   record.InstanceID,
+			"instanceName": record.InstanceName,
+			"instanceIp":   record.InstanceIP,
+			"keyUser":      record.KeyUser,
+			"startTime":    record.StartTime,
+			"duration":     int(time.Since(record.StartTime).Seconds()),
+			"status":       record.Status,
 		})
 	}
 
@@ -291,8 +372,8 @@ func (s *SessionRecordService) TerminateSession(sessionID string, isAdmin bool, 
 		Where("session_id = ?", sessionID).
 		Updates(map[string]interface{}{
 			"end_time": &now,
-			"duration":  duration,
-			"status":    models.SessionStatusAborted,
+			"duration": duration,
+			"status":   models.SessionStatusAborted,
 		}).Error; err != nil {
 		return err
 	}

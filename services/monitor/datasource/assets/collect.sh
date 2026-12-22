@@ -202,6 +202,46 @@ Darwin)
     [ -n "$LISTEN_PORT_COUNT" ] || LISTEN_PORT_COUNT=0
     DISKIO=""
     ;;
+MINGW*|MSYS*|CYGWIN*)
+    # Windows（Git Bash / MSYS2 / Cygwin）：通过 powershell.exe 采集，stdout 同样为 JSON。
+    # 需 Windows 主机可经 SSH 执行本脚本且 PATH 中有 powershell.exe（Windows 10/11 默认具备）。
+    PS=$(command -v powershell.exe || command -v powershell)
+    [ -n "$PS" ] || fail "powershell_not_found"
+    PS_OUT=$("$PS" -NoProfile -NonInteractive -Command '
+        $ErrorActionPreference = "Stop"
+        $cpu = (Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average
+        if ($null -eq $cpu) { $cpu = 0 }
+        $os = Get-CimInstance Win32_OperatingSystem
+        $memTotal = [double]$os.TotalVisibleMemorySize
+        $memFree = [double]$os.FreePhysicalMemory
+        $memPct = if ($memTotal -gt 0) { [math]::Round(($memTotal - $memFree) * 100 / $memTotal, 2) } else { 0 }
+        $up = (Get-Date) - $os.LastBootUpTime
+        $uptimeSec = [int]$up.TotalSeconds
+        $procCount = (Get-Process).Count
+        $listen = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue).Count
+        $disks = @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | ForEach-Object {
+            $used = [math]::Round(($_.Size - $_.FreeSpace) * 100 / $_.Size, 2)
+            [pscustomobject]@{ mountpoint = $_.DeviceID; fstype = "NTFS"; used_percent = $used }
+        } | ConvertTo-Json -Compress)
+        $json = [ordered]@{
+            cpu_percent = [math]::Round($cpu, 2)
+            mem_used_percent = $memPct
+            load1 = 0
+            uptime_seconds = $uptimeSec
+            process_count = $procCount
+            listen_port_count = $listen
+            os = "Windows"
+            disks = if ($disks) { $disks } else { @() }
+            nets = @()
+            diskio = @()
+        }
+        $json | ConvertTo-Json -Compress -Depth 5
+    ')
+    [ -n "$PS_OUT" ] || fail "powershell_no_output"
+    # PowerShell 已输出完整 JSON，直接透传（忽略各平台变量，跳过下方统一 printf）
+    printf '%s\n' "$PS_OUT"
+    exit 0
+    ;;
 *)
     fail "unsupported_platform"
     ;;

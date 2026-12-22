@@ -44,6 +44,49 @@ func loadVarSetNames(ids []int) (map[int]string, error) {
 	return out, nil
 }
 
+// templatePublishInfo 模板发布信息：已发布版本号（未发布为 0）与启用状态。
+// 分别查模板与版本表，避免 JSON_*/子查询在 PG/MySQL 间的兼容差异。
+type templatePublishInfo struct {
+	VersionNo int
+	Enabled   string
+}
+
+func loadTemplatePublishInfo(ids []int) (map[int]templatePublishInfo, error) {
+	out := map[int]templatePublishInfo{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var tpls []models.OpsConfigTemplate
+	if err := models.DB.Select("id, published_version_id, enabled").Where("id IN ?", ids).Find(&tpls).Error; err != nil {
+		return out, err
+	}
+	versionIds := make([]int, 0, len(tpls))
+	for i := range tpls {
+		info := templatePublishInfo{Enabled: tpls[i].Enabled}
+		out[tpls[i].ID] = info
+		if tpls[i].PublishedVersionId > 0 {
+			versionIds = append(versionIds, tpls[i].PublishedVersionId)
+		}
+	}
+	if len(versionIds) == 0 {
+		return out, nil
+	}
+	var versions []models.OpsConfigTemplateVersion
+	if err := models.DB.Select("id, version_no").Where("id IN ?", versionIds).Find(&versions).Error; err != nil {
+		return out, err
+	}
+	noByID := map[int]int{}
+	for i := range versions {
+		noByID[versions[i].ID] = versions[i].VersionNo
+	}
+	for i := range tpls {
+		info := out[tpls[i].ID]
+		info.VersionNo = noByID[tpls[i].PublishedVersionId]
+		out[tpls[i].ID] = info
+	}
+	return out, nil
+}
+
 func targetCountOf(targetType, targetIds string) int {
 	hosts, err := expandTargetHosts(targetType, ParseIDs(targetIds))
 	if err != nil {
@@ -90,6 +133,10 @@ func (s *BindingService) Page(pageNum, pageSize int, keyword string, templateId 
 	if err != nil {
 		return models.PageResult[api.BindingRow]{}, errors.New("查询配置项失败")
 	}
+	tplPub, err := loadTemplatePublishInfo(tplIds)
+	if err != nil {
+		return models.PageResult[api.BindingRow]{}, errors.New("查询配置项失败")
+	}
 	vsNames, err := loadVarSetNames(vsIds)
 	if err != nil {
 		return models.PageResult[api.BindingRow]{}, errors.New("查询配置项失败")
@@ -100,8 +147,10 @@ func (s *BindingService) Page(pageNum, pageSize int, keyword string, templateId 
 	}
 	for i := range result.Data {
 		b := &result.Data[i]
+		pub := tplPub[b.TemplateId]
 		out.Data = append(out.Data, api.BindingRow{
 			Id: b.ID, Name: b.Name, TemplateId: b.TemplateId, TemplateName: tplNames[b.TemplateId],
+			TemplateVersionNo: pub.VersionNo, TemplateEnabled: pub.Enabled,
 			VarSetId: b.VarSetId, VarSetName: vsNames[b.VarSetId], TargetType: b.TargetType,
 			TargetCount: targetCountOf(b.TargetType, b.TargetIds), RemotePath: b.RemotePath,
 			ValidateCmd: b.ValidateCmd, ReloadCmd: b.ReloadCmd, UseSudo: b.UseSudo,

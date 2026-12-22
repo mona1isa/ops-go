@@ -1,5 +1,5 @@
--- Ops-Go PostgreSQL 初始化 DDL（由 cmd/pgdump 导出，共 58 张表）
--- 生成时间: 2026-12-21 11:26:44（2026-12-21 由 cmd/pgdump 从线上 PG 运行库重导出（41→58 张表）：新增工单/审批流程 7 张表及运行库已存在的资产发现/证书任务/数据库运维/组合告警等表，并同步 sys_login_log 口令特征列、ops_monitor_alert_event.group_rule_id 等此前快照缺失项；同名旧表结构以本次导出为准；2026-12-21 按 W8 手工同步：ops_ticket.content 保持 text（模型 longtext 经 pgdialect 映射为 text），idx_record_ticket / idx_comment_ticket 改为 (ticket_id, created_at) 复合索引，运行库尚未 AutoMigrate、待重启后以 pgdump 复核）
+-- Ops-Go PostgreSQL 初始化 DDL（由 cmd/pgdump 导出，共 68 张表）
+-- 生成时间: 2026-12-21 11:26:44（2026-12-21 由 cmd/pgdump 从线上 PG 运行库重导出（41→58 张表）：新增工单/审批流程 7 张表及运行库已存在的资产发现/证书任务/数据库运维/组合告警等表，并同步 sys_login_log 口令特征列、ops_monitor_alert_event.group_rule_id 等此前快照缺失项；同名旧表结构以本次导出为准；2026-12-21 按 W8 手工同步：ops_ticket.content 保持 text（模型 longtext 经 pgdialect 映射为 text），idx_record_ticket / idx_comment_ticket 改为 (ticket_id, created_at) 复合索引，运行库尚未 AutoMigrate、待重启后以 pgdump 复核；2026-12-22 手工补入配置管理 10 张表（ops_config_* 7 张、ops_ansible_* 3 张）：线上 PG 运行库尚未重启迁移、无这些表，以当前模型在本地临时 PG 16 库 AutoMigrate 后经 cmd/pgdump 导出合入，模型 longtext 字段按既有约定写为 text）
 -- 执行: psql -v ON_ERROR_STOP=1 -U <user> -d <dbname> -f ops-go-pg.sql
 -- 说明: 应用启动时 GORM AutoMigrate 也会建表，本文件供全新环境一键初始化
 
@@ -20,6 +20,129 @@ CREATE TABLE "casbin_rule" (
 ALTER SEQUENCE "casbin_rule_id_seq" OWNED BY "casbin_rule"."id";
 ALTER TABLE "casbin_rule" ALTER COLUMN "id" SET DEFAULT nextval('casbin_rule_id_seq'::regclass);
 CREATE UNIQUE INDEX idx_casbin_rule ON public.casbin_rule USING btree (ptype, v0, v1, v2, v3, v4, v5);
+
+DROP TABLE IF EXISTS "ops_ansible_playbook" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_ansible_playbook_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_ansible_playbook" (
+    "name" character varying(64) NOT NULL,
+    "description" character varying(500),
+    "enabled" character varying(1) DEFAULT '1'::character varying NOT NULL,
+    "published_version_id" integer DEFAULT 0 NOT NULL,
+    "published_at" timestamp with time zone,
+    "published_by" character varying(32),
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_ansible_playbook_id_seq" OWNED BY "ops_ansible_playbook"."id";
+ALTER TABLE "ops_ansible_playbook" ALTER COLUMN "id" SET DEFAULT nextval('ops_ansible_playbook_id_seq'::regclass);
+COMMENT ON COLUMN "ops_ansible_playbook"."name" IS 'Playbook名';
+COMMENT ON COLUMN "ops_ansible_playbook"."description" IS '说明';
+COMMENT ON COLUMN "ops_ansible_playbook"."enabled" IS '启用状态（1 启用 0 停用）';
+COMMENT ON COLUMN "ops_ansible_playbook"."published_version_id" IS '当前发布版本ID';
+COMMENT ON COLUMN "ops_ansible_playbook"."published_at" IS '最近发布时间';
+COMMENT ON COLUMN "ops_ansible_playbook"."published_by" IS '最近发布人用户名';
+COMMENT ON COLUMN "ops_ansible_playbook"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_ansible_playbook"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_ansible_playbook"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_ansible_playbook"."remark" IS '备注';
+
+DROP TABLE IF EXISTS "ops_ansible_playbook_version" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_ansible_playbook_version_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_ansible_playbook_version" (
+    "playbook_id" integer NOT NULL,
+    "version_no" integer NOT NULL,
+    "content" text NOT NULL,
+    "default_vars" text,
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_ansible_playbook_version_id_seq" OWNED BY "ops_ansible_playbook_version"."id";
+ALTER TABLE "ops_ansible_playbook_version" ALTER COLUMN "id" SET DEFAULT nextval('ops_ansible_playbook_version_id_seq'::regclass);
+COMMENT ON COLUMN "ops_ansible_playbook_version"."playbook_id" IS 'Playbook ID';
+COMMENT ON COLUMN "ops_ansible_playbook_version"."version_no" IS '版本号';
+COMMENT ON COLUMN "ops_ansible_playbook_version"."content" IS 'YAML内容';
+COMMENT ON COLUMN "ops_ansible_playbook_version"."default_vars" IS '默认变量JSON对象（非敏感）';
+COMMENT ON COLUMN "ops_ansible_playbook_version"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_ansible_playbook_version"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_ansible_playbook_version"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_ansible_playbook_version"."remark" IS '备注';
+CREATE INDEX idx_apv_playbook ON public.ops_ansible_playbook_version USING btree (playbook_id);
+CREATE UNIQUE INDEX uk_apv_playbook_version ON public.ops_ansible_playbook_version USING btree (playbook_id, version_no);
+
+DROP TABLE IF EXISTS "ops_ansible_run" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_ansible_run_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_ansible_run" (
+    "run_no" character varying(32) NOT NULL,
+    "playbook_id" integer NOT NULL,
+    "playbook_version_id" integer NOT NULL,
+    "version_no" integer NOT NULL,
+    "ticket_id" integer DEFAULT 0 NOT NULL,
+    "check_mode" character varying(1) DEFAULT '0'::character varying NOT NULL,
+    "target_type" character varying(8) NOT NULL,
+    "target_ids" character varying(1000) NOT NULL,
+    "var_set_id" integer DEFAULT 0 NOT NULL,
+    "extra_vars" text,
+    "vars_snapshot" text,
+    "timeout" integer DEFAULT 300 NOT NULL,
+    "status" character varying(16) DEFAULT 'pending'::character varying NOT NULL,
+    "exit_code" integer DEFAULT 0 NOT NULL,
+    "output" text,
+    "output_truncated" character varying(1) DEFAULT '0'::character varying NOT NULL,
+    "host_summary" text,
+    "error" character varying(1000),
+    "operator_id" integer NOT NULL,
+    "operator_name" character varying(32) NOT NULL,
+    "started_at" timestamp with time zone,
+    "finished_at" timestamp with time zone,
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_ansible_run_id_seq" OWNED BY "ops_ansible_run"."id";
+ALTER TABLE "ops_ansible_run" ALTER COLUMN "id" SET DEFAULT nextval('ops_ansible_run_id_seq'::regclass);
+COMMENT ON COLUMN "ops_ansible_run"."run_no" IS '执行号 AR<YYYYMMDD>-<id六位>';
+COMMENT ON COLUMN "ops_ansible_run"."playbook_id" IS 'Playbook ID';
+COMMENT ON COLUMN "ops_ansible_run"."playbook_version_id" IS '版本ID';
+COMMENT ON COLUMN "ops_ansible_run"."version_no" IS '版本号快照';
+COMMENT ON COLUMN "ops_ansible_run"."ticket_id" IS '关联工单ID（预留）';
+COMMENT ON COLUMN "ops_ansible_run"."check_mode" IS 'check模式（1 是 0 否）';
+COMMENT ON COLUMN "ops_ansible_run"."target_type" IS 'host/group';
+COMMENT ON COLUMN "ops_ansible_run"."target_ids" IS '规范化目标ID串';
+COMMENT ON COLUMN "ops_ansible_run"."var_set_id" IS '变量集ID';
+COMMENT ON COLUMN "ops_ansible_run"."extra_vars" IS '本次extraVars JSON（仅非敏感）';
+COMMENT ON COLUMN "ops_ansible_run"."vars_snapshot" IS '合并后的变量快照（掩码）';
+COMMENT ON COLUMN "ops_ansible_run"."timeout" IS '超时秒（10-3600）';
+COMMENT ON COLUMN "ops_ansible_run"."status" IS '执行状态';
+COMMENT ON COLUMN "ops_ansible_run"."exit_code" IS '进程退出码';
+COMMENT ON COLUMN "ops_ansible_run"."output" IS '合并输出（截断≤256KB，已掩码）';
+COMMENT ON COLUMN "ops_ansible_run"."output_truncated" IS '输出是否截断（1 是 0 否）';
+COMMENT ON COLUMN "ops_ansible_run"."host_summary" IS 'PLAY RECAP 摘要JSON';
+COMMENT ON COLUMN "ops_ansible_run"."error" IS '失败/超时/取消原因';
+COMMENT ON COLUMN "ops_ansible_run"."operator_id" IS '操作人ID';
+COMMENT ON COLUMN "ops_ansible_run"."operator_name" IS '操作人用户名';
+COMMENT ON COLUMN "ops_ansible_run"."started_at" IS '开始';
+COMMENT ON COLUMN "ops_ansible_run"."finished_at" IS '结束';
+COMMENT ON COLUMN "ops_ansible_run"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_ansible_run"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_ansible_run"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_ansible_run"."remark" IS '备注';
+CREATE INDEX idx_ar_playbook ON public.ops_ansible_run USING btree (playbook_id);
+CREATE INDEX idx_ar_status ON public.ops_ansible_run USING btree (status);
+CREATE UNIQUE INDEX uk_ansible_run_no ON public.ops_ansible_run USING btree (run_no);
 
 DROP TABLE IF EXISTS "ops_asset_discovery_result" CASCADE;
 CREATE SEQUENCE IF NOT EXISTS "ops_asset_discovery_result_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
@@ -395,6 +518,310 @@ CREATE INDEX idx_ops_command_block_log_instance_id ON public.ops_command_block_l
 CREATE INDEX idx_ops_command_block_log_rule_id ON public.ops_command_block_log USING btree (rule_id);
 CREATE INDEX idx_ops_command_block_log_session_id ON public.ops_command_block_log USING btree (session_id);
 CREATE INDEX idx_ops_command_block_log_user_id ON public.ops_command_block_log USING btree (user_id);
+
+DROP TABLE IF EXISTS "ops_config_binding" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_config_binding_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_config_binding" (
+    "name" character varying(64) NOT NULL,
+    "template_id" integer NOT NULL,
+    "var_set_id" integer DEFAULT 0 NOT NULL,
+    "target_type" character varying(8) DEFAULT 'host'::character varying NOT NULL,
+    "target_ids" character varying(1000) NOT NULL,
+    "remote_path" character varying(512) NOT NULL,
+    "file_mode" character varying(8) DEFAULT '0644'::character varying NOT NULL,
+    "file_owner" character varying(32) NOT NULL,
+    "file_group" character varying(32) NOT NULL,
+    "use_sudo" character varying(1) DEFAULT '0'::character varying NOT NULL,
+    "backup_enabled" character varying(1) DEFAULT '1'::character varying NOT NULL,
+    "backup_keep" integer DEFAULT 5 NOT NULL,
+    "validate_cmd" character varying(512) NOT NULL,
+    "reload_cmd" character varying(512) NOT NULL,
+    "timeout" integer DEFAULT 120 NOT NULL,
+    "description" character varying(500),
+    "enabled" character varying(1) DEFAULT '1'::character varying NOT NULL,
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_config_binding_id_seq" OWNED BY "ops_config_binding"."id";
+ALTER TABLE "ops_config_binding" ALTER COLUMN "id" SET DEFAULT nextval('ops_config_binding_id_seq'::regclass);
+COMMENT ON COLUMN "ops_config_binding"."name" IS '配置项名';
+COMMENT ON COLUMN "ops_config_binding"."template_id" IS '模板ID';
+COMMENT ON COLUMN "ops_config_binding"."var_set_id" IS '变量集ID（0 不使用）';
+COMMENT ON COLUMN "ops_config_binding"."target_type" IS '目标类型 host/group';
+COMMENT ON COLUMN "ops_config_binding"."target_ids" IS '规范化目标ID串（,1,5,）';
+COMMENT ON COLUMN "ops_config_binding"."remote_path" IS '远端文件绝对路径';
+COMMENT ON COLUMN "ops_config_binding"."file_mode" IS '文件权限';
+COMMENT ON COLUMN "ops_config_binding"."file_owner" IS '属主（空=不改）';
+COMMENT ON COLUMN "ops_config_binding"."file_group" IS '属组（空=不改）';
+COMMENT ON COLUMN "ops_config_binding"."use_sudo" IS '使用 sudo -n（1 是 0 否）';
+COMMENT ON COLUMN "ops_config_binding"."backup_enabled" IS '替换前备份（1 是 0 否）';
+COMMENT ON COLUMN "ops_config_binding"."backup_keep" IS '备份保留份数';
+COMMENT ON COLUMN "ops_config_binding"."validate_cmd" IS '校验命令（白名单）';
+COMMENT ON COLUMN "ops_config_binding"."reload_cmd" IS '重载命令（白名单）';
+COMMENT ON COLUMN "ops_config_binding"."timeout" IS '单主机超时秒';
+COMMENT ON COLUMN "ops_config_binding"."description" IS '说明';
+COMMENT ON COLUMN "ops_config_binding"."enabled" IS '启用状态（1 启用 0 停用）';
+COMMENT ON COLUMN "ops_config_binding"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_config_binding"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_config_binding"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_config_binding"."remark" IS '备注';
+CREATE INDEX idx_config_binding_enabled ON public.ops_config_binding USING btree (enabled);
+CREATE INDEX idx_config_binding_template ON public.ops_config_binding USING btree (template_id);
+
+DROP TABLE IF EXISTS "ops_config_deploy_host" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_config_deploy_host_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_config_deploy_host" (
+    "task_id" integer NOT NULL,
+    "instance_id" integer NOT NULL,
+    "instance_name" character varying(64) NOT NULL,
+    "instance_ip" character varying(64) NOT NULL,
+    "port" integer DEFAULT 22 NOT NULL,
+    "key_id" integer DEFAULT 0 NOT NULL,
+    "key_name" character varying(64),
+    "key_user" character varying(64),
+    "status" character varying(16) DEFAULT 'pending'::character varying NOT NULL,
+    "stage" character varying(16) NOT NULL,
+    "rendered_preview" text,
+    "render_hash" character varying(64),
+    "vars_snapshot" text,
+    "commands_preview" text,
+    "backup_path" character varying(512),
+    "had_original" character varying(1) DEFAULT '0'::character varying NOT NULL,
+    "rolled_back" character varying(1) DEFAULT '0'::character varying NOT NULL,
+    "rollback_error" character varying(1000),
+    "error" character varying(1000),
+    "output" text,
+    "duration_ms" bigint DEFAULT 0 NOT NULL,
+    "started_at" timestamp with time zone,
+    "finished_at" timestamp with time zone,
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_config_deploy_host_id_seq" OWNED BY "ops_config_deploy_host"."id";
+ALTER TABLE "ops_config_deploy_host" ALTER COLUMN "id" SET DEFAULT nextval('ops_config_deploy_host_id_seq'::regclass);
+COMMENT ON COLUMN "ops_config_deploy_host"."task_id" IS '任务ID';
+COMMENT ON COLUMN "ops_config_deploy_host"."instance_id" IS '主机ID';
+COMMENT ON COLUMN "ops_config_deploy_host"."instance_name" IS '主机名快照';
+COMMENT ON COLUMN "ops_config_deploy_host"."instance_ip" IS 'IP快照';
+COMMENT ON COLUMN "ops_config_deploy_host"."port" IS 'SSH端口';
+COMMENT ON COLUMN "ops_config_deploy_host"."key_id" IS '凭证ID';
+COMMENT ON COLUMN "ops_config_deploy_host"."key_name" IS '凭证名';
+COMMENT ON COLUMN "ops_config_deploy_host"."key_user" IS '登录用户';
+COMMENT ON COLUMN "ops_config_deploy_host"."status" IS '主机状态';
+COMMENT ON COLUMN "ops_config_deploy_host"."stage" IS '最后所处阶段';
+COMMENT ON COLUMN "ops_config_deploy_host"."rendered_preview" IS '掩码后的渲染内容';
+COMMENT ON COLUMN "ops_config_deploy_host"."render_hash" IS '真实渲染内容sha256';
+COMMENT ON COLUMN "ops_config_deploy_host"."vars_snapshot" IS '该主机掩码变量快照JSON';
+COMMENT ON COLUMN "ops_config_deploy_host"."commands_preview" IS '命令步骤预览JSON';
+COMMENT ON COLUMN "ops_config_deploy_host"."backup_path" IS '备份文件路径';
+COMMENT ON COLUMN "ops_config_deploy_host"."had_original" IS '替换前原文件是否存在（1 是 0 否）';
+COMMENT ON COLUMN "ops_config_deploy_host"."rolled_back" IS '是否已回滚成功（1 是 0 否）';
+COMMENT ON COLUMN "ops_config_deploy_host"."rollback_error" IS '回滚失败原因';
+COMMENT ON COLUMN "ops_config_deploy_host"."error" IS '失败原因（含阶段）';
+COMMENT ON COLUMN "ops_config_deploy_host"."output" IS '步骤输出汇总（截断）';
+COMMENT ON COLUMN "ops_config_deploy_host"."duration_ms" IS '耗时毫秒';
+COMMENT ON COLUMN "ops_config_deploy_host"."started_at" IS '开始';
+COMMENT ON COLUMN "ops_config_deploy_host"."finished_at" IS '结束';
+COMMENT ON COLUMN "ops_config_deploy_host"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_config_deploy_host"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_config_deploy_host"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_config_deploy_host"."remark" IS '备注';
+CREATE INDEX idx_dh_task ON public.ops_config_deploy_host USING btree (task_id);
+CREATE UNIQUE INDEX uk_dh_task_instance ON public.ops_config_deploy_host USING btree (task_id, instance_id);
+
+DROP TABLE IF EXISTS "ops_config_deploy_task" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_config_deploy_task_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_config_deploy_task" (
+    "task_no" character varying(32) NOT NULL,
+    "action" character varying(16) DEFAULT 'deploy'::character varying NOT NULL,
+    "source_task_id" integer DEFAULT 0 NOT NULL,
+    "binding_id" integer DEFAULT 0 NOT NULL,
+    "template_id" integer NOT NULL,
+    "template_version_id" integer NOT NULL,
+    "template_version_no" integer NOT NULL,
+    "ticket_id" integer DEFAULT 0 NOT NULL,
+    "spec_snapshot" text NOT NULL,
+    "vars_snapshot" text NOT NULL,
+    "status" character varying(16) DEFAULT 'preview'::character varying NOT NULL,
+    "total_hosts" integer DEFAULT 0 NOT NULL,
+    "success_hosts" integer DEFAULT 0 NOT NULL,
+    "fail_hosts" integer DEFAULT 0 NOT NULL,
+    "rollback_started" character varying(1) DEFAULT '0'::character varying NOT NULL,
+    "operator_id" integer NOT NULL,
+    "operator_name" character varying(32) NOT NULL,
+    "error" character varying(1000),
+    "started_at" timestamp with time zone,
+    "finished_at" timestamp with time zone,
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_config_deploy_task_id_seq" OWNED BY "ops_config_deploy_task"."id";
+ALTER TABLE "ops_config_deploy_task" ALTER COLUMN "id" SET DEFAULT nextval('ops_config_deploy_task_id_seq'::regclass);
+COMMENT ON COLUMN "ops_config_deploy_task"."task_no" IS '任务号 CD<YYYYMMDD>-<id六位>';
+COMMENT ON COLUMN "ops_config_deploy_task"."action" IS 'deploy 下发 / rollback 回滚';
+COMMENT ON COLUMN "ops_config_deploy_task"."source_task_id" IS '回滚任务指向原下发任务ID';
+COMMENT ON COLUMN "ops_config_deploy_task"."binding_id" IS '来源配置项ID';
+COMMENT ON COLUMN "ops_config_deploy_task"."template_id" IS '模板ID';
+COMMENT ON COLUMN "ops_config_deploy_task"."template_version_id" IS '使用的模板版本ID';
+COMMENT ON COLUMN "ops_config_deploy_task"."template_version_no" IS '版本号快照';
+COMMENT ON COLUMN "ops_config_deploy_task"."ticket_id" IS '关联工单ID（预留）';
+COMMENT ON COLUMN "ops_config_deploy_task"."spec_snapshot" IS '配置快照JSON';
+COMMENT ON COLUMN "ops_config_deploy_task"."vars_snapshot" IS '掩码后的变量快照JSON';
+COMMENT ON COLUMN "ops_config_deploy_task"."status" IS '任务状态';
+COMMENT ON COLUMN "ops_config_deploy_task"."total_hosts" IS '目标主机数';
+COMMENT ON COLUMN "ops_config_deploy_task"."success_hosts" IS '成功数';
+COMMENT ON COLUMN "ops_config_deploy_task"."fail_hosts" IS '失败数';
+COMMENT ON COLUMN "ops_config_deploy_task"."rollback_started" IS '是否已发起回滚（1 是 0 否）';
+COMMENT ON COLUMN "ops_config_deploy_task"."operator_id" IS '操作人ID';
+COMMENT ON COLUMN "ops_config_deploy_task"."operator_name" IS '操作人用户名';
+COMMENT ON COLUMN "ops_config_deploy_task"."error" IS '任务级失败原因';
+COMMENT ON COLUMN "ops_config_deploy_task"."started_at" IS '执行开始';
+COMMENT ON COLUMN "ops_config_deploy_task"."finished_at" IS '执行结束';
+COMMENT ON COLUMN "ops_config_deploy_task"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_config_deploy_task"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_config_deploy_task"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_config_deploy_task"."remark" IS '备注';
+CREATE INDEX idx_cdt_binding ON public.ops_config_deploy_task USING btree (binding_id);
+CREATE INDEX idx_cdt_source ON public.ops_config_deploy_task USING btree (source_task_id);
+CREATE INDEX idx_cdt_status ON public.ops_config_deploy_task USING btree (status);
+CREATE UNIQUE INDEX uk_config_deploy_task_no ON public.ops_config_deploy_task USING btree (task_no);
+
+DROP TABLE IF EXISTS "ops_config_template" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_config_template_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_config_template" (
+    "name" character varying(64) NOT NULL,
+    "category" character varying(32) NOT NULL,
+    "description" character varying(500),
+    "enabled" character varying(1) DEFAULT '1'::character varying NOT NULL,
+    "published_version_id" integer DEFAULT 0 NOT NULL,
+    "published_at" timestamp with time zone,
+    "published_by" character varying(32),
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_config_template_id_seq" OWNED BY "ops_config_template"."id";
+ALTER TABLE "ops_config_template" ALTER COLUMN "id" SET DEFAULT nextval('ops_config_template_id_seq'::regclass);
+COMMENT ON COLUMN "ops_config_template"."name" IS '模板名';
+COMMENT ON COLUMN "ops_config_template"."category" IS '分类';
+COMMENT ON COLUMN "ops_config_template"."description" IS '说明';
+COMMENT ON COLUMN "ops_config_template"."enabled" IS '启用状态（1 启用 0 停用）';
+COMMENT ON COLUMN "ops_config_template"."published_version_id" IS '当前发布版本ID';
+COMMENT ON COLUMN "ops_config_template"."published_at" IS '最近发布时间';
+COMMENT ON COLUMN "ops_config_template"."published_by" IS '最近发布人用户名';
+COMMENT ON COLUMN "ops_config_template"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_config_template"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_config_template"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_config_template"."remark" IS '备注';
+CREATE INDEX idx_config_template_enabled ON public.ops_config_template USING btree (enabled);
+
+DROP TABLE IF EXISTS "ops_config_template_change" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_config_template_change_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_config_template_change" (
+    "template_id" integer NOT NULL,
+    "action" character varying(16) NOT NULL,
+    "from_version_id" integer DEFAULT 0 NOT NULL,
+    "from_version_no" integer DEFAULT 0 NOT NULL,
+    "to_version_id" integer NOT NULL,
+    "to_version_no" integer NOT NULL,
+    "operator_id" integer NOT NULL,
+    "operator_name" character varying(32) NOT NULL,
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_config_template_change_id_seq" OWNED BY "ops_config_template_change"."id";
+ALTER TABLE "ops_config_template_change" ALTER COLUMN "id" SET DEFAULT nextval('ops_config_template_change_id_seq'::regclass);
+COMMENT ON COLUMN "ops_config_template_change"."template_id" IS '模板ID';
+COMMENT ON COLUMN "ops_config_template_change"."action" IS 'publish 发布 / rollback 回滚';
+COMMENT ON COLUMN "ops_config_template_change"."from_version_id" IS '原发布版本ID';
+COMMENT ON COLUMN "ops_config_template_change"."from_version_no" IS '原发布版本号';
+COMMENT ON COLUMN "ops_config_template_change"."to_version_id" IS '新发布版本ID';
+COMMENT ON COLUMN "ops_config_template_change"."to_version_no" IS '新发布版本号';
+COMMENT ON COLUMN "ops_config_template_change"."operator_id" IS '操作人ID';
+COMMENT ON COLUMN "ops_config_template_change"."operator_name" IS '操作人用户名';
+COMMENT ON COLUMN "ops_config_template_change"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_config_template_change"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_config_template_change"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_config_template_change"."remark" IS '备注';
+
+DROP TABLE IF EXISTS "ops_config_template_version" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_config_template_version_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_config_template_version" (
+    "template_id" integer NOT NULL,
+    "version_no" integer NOT NULL,
+    "content" text NOT NULL,
+    "variable_defs" text,
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_config_template_version_id_seq" OWNED BY "ops_config_template_version"."id";
+ALTER TABLE "ops_config_template_version" ALTER COLUMN "id" SET DEFAULT nextval('ops_config_template_version_id_seq'::regclass);
+COMMENT ON COLUMN "ops_config_template_version"."template_id" IS '模板ID';
+COMMENT ON COLUMN "ops_config_template_version"."version_no" IS '版本号';
+COMMENT ON COLUMN "ops_config_template_version"."content" IS '模板内容';
+COMMENT ON COLUMN "ops_config_template_version"."variable_defs" IS '变量定义JSON';
+COMMENT ON COLUMN "ops_config_template_version"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_config_template_version"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_config_template_version"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_config_template_version"."remark" IS '备注';
+CREATE INDEX idx_ctv_template ON public.ops_config_template_version USING btree (template_id);
+CREATE UNIQUE INDEX uk_ctv_template_version ON public.ops_config_template_version USING btree (template_id, version_no);
+
+DROP TABLE IF EXISTS "ops_config_var_set" CASCADE;
+CREATE SEQUENCE IF NOT EXISTS "ops_config_var_set_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
+CREATE TABLE "ops_config_var_set" (
+    "name" character varying(64) NOT NULL,
+    "description" character varying(500),
+    "vars" text,
+    "enabled" character varying(1) DEFAULT '1'::character varying NOT NULL,
+    "id" bigint NOT NULL,
+    "created_at" timestamp with time zone,
+    "updated_at" timestamp with time zone,
+    "create_by" character varying(32),
+    "update_by" character varying(32),
+    "del_flag" character varying(1) DEFAULT '0'::character varying,
+    "remark" character varying(500)
+);
+ALTER SEQUENCE "ops_config_var_set_id_seq" OWNED BY "ops_config_var_set"."id";
+ALTER TABLE "ops_config_var_set" ALTER COLUMN "id" SET DEFAULT nextval('ops_config_var_set_id_seq'::regclass);
+COMMENT ON COLUMN "ops_config_var_set"."name" IS '变量集名';
+COMMENT ON COLUMN "ops_config_var_set"."description" IS '说明';
+COMMENT ON COLUMN "ops_config_var_set"."vars" IS '变量JSON数组（敏感值为密文）';
+COMMENT ON COLUMN "ops_config_var_set"."enabled" IS '启用状态（1 启用 0 停用）';
+COMMENT ON COLUMN "ops_config_var_set"."create_by" IS '创建人ID';
+COMMENT ON COLUMN "ops_config_var_set"."update_by" IS '修改人ID';
+COMMENT ON COLUMN "ops_config_var_set"."del_flag" IS '删除标识（0正常 1 已删除）';
+COMMENT ON COLUMN "ops_config_var_set"."remark" IS '备注';
+CREATE INDEX idx_config_varset_enabled ON public.ops_config_var_set USING btree (enabled);
 
 DROP TABLE IF EXISTS "ops_dangerous_command" CASCADE;
 CREATE SEQUENCE IF NOT EXISTS "ops_dangerous_command_id_seq" AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
@@ -1932,6 +2359,9 @@ ALTER TABLE "sys_user_token" ALTER COLUMN "id" SET DEFAULT nextval('sys_user_tok
 
 -- 主键 / 唯一约束
 ALTER TABLE "casbin_rule" ADD CONSTRAINT "casbin_rule_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_ansible_playbook" ADD CONSTRAINT "ops_ansible_playbook_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_ansible_playbook_version" ADD CONSTRAINT "ops_ansible_playbook_version_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_ansible_run" ADD CONSTRAINT "ops_ansible_run_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_asset_discovery_result" ADD CONSTRAINT "ops_asset_discovery_result_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_asset_discovery_task" ADD CONSTRAINT "ops_asset_discovery_task_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_cert_alert_rule" ADD CONSTRAINT "ops_cert_alert_rule_pkey" PRIMARY KEY (id);
@@ -1943,6 +2373,13 @@ ALTER TABLE "ops_cmdb_relation" ADD CONSTRAINT "ops_cmdb_relation_pkey" PRIMARY 
 ALTER TABLE "ops_cmdb_subnet" ADD CONSTRAINT "ops_cmdb_subnet_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_cmdb_tag" ADD CONSTRAINT "ops_cmdb_tag_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_command_block_log" ADD CONSTRAINT "ops_command_block_log_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_config_binding" ADD CONSTRAINT "ops_config_binding_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_config_deploy_host" ADD CONSTRAINT "ops_config_deploy_host_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_config_deploy_task" ADD CONSTRAINT "ops_config_deploy_task_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_config_template" ADD CONSTRAINT "ops_config_template_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_config_template_change" ADD CONSTRAINT "ops_config_template_change_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_config_template_version" ADD CONSTRAINT "ops_config_template_version_pkey" PRIMARY KEY (id);
+ALTER TABLE "ops_config_var_set" ADD CONSTRAINT "ops_config_var_set_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_dangerous_command" ADD CONSTRAINT "ops_dangerous_command_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_db_backup_policy" ADD CONSTRAINT "ops_db_backup_policy_pkey" PRIMARY KEY (id);
 ALTER TABLE "ops_db_backup_record" ADD CONSTRAINT "ops_db_backup_record_pkey" PRIMARY KEY (id);

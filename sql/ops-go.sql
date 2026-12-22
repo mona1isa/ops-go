@@ -1,5 +1,5 @@
--- Ops-Go 数据库初始化 DDL（由 cmd/sqldump 从运行库导出，共 48 张表）
--- 生成时间: 2026-10-20 17:03:37（ops_command_block_log 为 2026-10-23 手工补入：运行库已切到 PostgreSQL，cmd/sqldump 只认 MySQL DSN，下次连到 MySQL 运行库时重新导出即可覆盖；ops_cert_alert_rule 为 2026-10-23 手工补入：证书到期告警功能新增表，重启后由 GORM AutoMigrate 建表；sys_login_log.pwd_length / pwd_flags 为 2026-10-26 手工补入：登录日志口令特征列，同样由 AutoMigrate 落地；工单/审批流程模块 7 张表 ops_ticket / ops_ticket_type / ops_ticket_flow / ops_ticket_flow_node / ops_ticket_approval_node / ops_ticket_record / ops_ticket_comment 为 2026-12-21 按 GORM 模型标签手写补入：线上运行库已切 PostgreSQL，cmd/sqldump 只认 MySQL DSN，其中 idx_ticket_created 由 services/ticket 启动初始化创建；2026-12-21 按 W8 手工同步：ops_ticket.content 改为 longtext，idx_record_ticket / idx_comment_ticket 改为 (ticket_id, created_at) 复合索引）
+-- Ops-Go 数据库初始化 DDL（由 cmd/sqldump 从运行库导出，共 58 张表）
+-- 生成时间: 2026-10-20 17:03:37（ops_command_block_log 为 2026-10-23 手工补入：运行库已切到 PostgreSQL，cmd/sqldump 只认 MySQL DSN，下次连到 MySQL 运行库时重新导出即可覆盖；ops_cert_alert_rule 为 2026-10-23 手工补入：证书到期告警功能新增表，重启后由 GORM AutoMigrate 建表；sys_login_log.pwd_length / pwd_flags 为 2026-10-26 手工补入：登录日志口令特征列，同样由 AutoMigrate 落地；工单/审批流程模块 7 张表 ops_ticket / ops_ticket_type / ops_ticket_flow / ops_ticket_flow_node / ops_ticket_approval_node / ops_ticket_record / ops_ticket_comment 为 2026-12-21 按 GORM 模型标签手写补入：线上运行库已切 PostgreSQL，cmd/sqldump 只认 MySQL DSN，其中 idx_ticket_created 由 services/ticket 启动初始化创建；2026-12-21 按 W8 手工同步：ops_ticket.content 改为 longtext，idx_record_ticket / idx_comment_ticket 改为 (ticket_id, created_at) 复合索引；配置管理 10 张表 ops_config_* / ops_ansible_* 为 2026-12-22 按 GORM 模型标签手写补入：线上运行库为 PostgreSQL，cmd/sqldump 只认 MySQL DSN，结构与 PG 快照一致）
 -- 执行: mysql -u<user> -p < ops-go.sql
 -- 说明: 应用启动时 GORM AutoMigrate 也会建表，本文件供全新环境一键初始化
 
@@ -19,6 +19,79 @@ CREATE TABLE `casbin_rule` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_casbin_rule` (`ptype`,`v0`,`v1`,`v2`,`v3`,`v4`,`v5`)
 ) ENGINE=InnoDB AUTO_INCREMENT=560 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+DROP TABLE IF EXISTS `ops_ansible_playbook`;
+CREATE TABLE `ops_ansible_playbook` (
+  `name` varchar(64) COLLATE utf8mb4_general_ci NOT NULL COMMENT 'Playbook名',
+  `description` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '说明',
+  `enabled` varchar(1) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '1' COMMENT '启用状态（1 启用 0 停用）',
+  `published_version_id` int NOT NULL DEFAULT '0' COMMENT '当前发布版本ID',
+  `published_at` datetime(3) DEFAULT NULL COMMENT '最近发布时间',
+  `published_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '最近发布人用户名',
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `created_at` datetime(3) DEFAULT NULL,
+  `updated_at` datetime(3) DEFAULT NULL,
+  `create_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '创建人ID',
+  `update_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '修改人ID',
+  `del_flag` varchar(1) COLLATE utf8mb4_general_ci DEFAULT '0' COMMENT '删除标识（0正常 1 已删除）',
+  `remark` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '备注',
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+DROP TABLE IF EXISTS `ops_ansible_playbook_version`;
+CREATE TABLE `ops_ansible_playbook_version` (
+  `playbook_id` int NOT NULL COMMENT 'Playbook ID',
+  `version_no` int NOT NULL COMMENT '版本号',
+  `content` longtext COLLATE utf8mb4_general_ci NOT NULL COMMENT 'YAML内容',
+  `default_vars` text COLLATE utf8mb4_general_ci COMMENT '默认变量JSON对象（非敏感）',
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `created_at` datetime(3) DEFAULT NULL,
+  `updated_at` datetime(3) DEFAULT NULL,
+  `create_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '创建人ID',
+  `update_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '修改人ID',
+  `del_flag` varchar(1) COLLATE utf8mb4_general_ci DEFAULT '0' COMMENT '删除标识（0正常 1 已删除）',
+  `remark` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '备注',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_apv_playbook_version` (`playbook_id`,`version_no`),
+  KEY `idx_apv_playbook` (`playbook_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+DROP TABLE IF EXISTS `ops_ansible_run`;
+CREATE TABLE `ops_ansible_run` (
+  `run_no` varchar(32) COLLATE utf8mb4_general_ci NOT NULL COMMENT '执行号 AR<YYYYMMDD>-<id六位>',
+  `playbook_id` int NOT NULL COMMENT 'Playbook ID',
+  `playbook_version_id` int NOT NULL COMMENT '版本ID',
+  `version_no` int NOT NULL COMMENT '版本号快照',
+  `ticket_id` int NOT NULL DEFAULT '0' COMMENT '关联工单ID（预留）',
+  `check_mode` varchar(1) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '0' COMMENT 'check模式（1 是 0 否）',
+  `target_type` varchar(8) COLLATE utf8mb4_general_ci NOT NULL COMMENT 'host/group',
+  `target_ids` varchar(1000) COLLATE utf8mb4_general_ci NOT NULL COMMENT '规范化目标ID串',
+  `var_set_id` int NOT NULL DEFAULT '0' COMMENT '变量集ID',
+  `extra_vars` text COLLATE utf8mb4_general_ci COMMENT '本次extraVars JSON（仅非敏感）',
+  `vars_snapshot` text COLLATE utf8mb4_general_ci COMMENT '合并后的变量快照（掩码）',
+  `timeout` int NOT NULL DEFAULT '300' COMMENT '超时秒（10-3600）',
+  `status` varchar(16) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'pending' COMMENT '执行状态',
+  `exit_code` int NOT NULL DEFAULT '0' COMMENT '进程退出码',
+  `output` longtext COLLATE utf8mb4_general_ci COMMENT '合并输出（截断≤256KB，已掩码）',
+  `output_truncated` varchar(1) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '0' COMMENT '输出是否截断（1 是 0 否）',
+  `host_summary` text COLLATE utf8mb4_general_ci COMMENT 'PLAY RECAP 摘要JSON',
+  `error` varchar(1000) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '失败/超时/取消原因',
+  `operator_id` int NOT NULL COMMENT '操作人ID',
+  `operator_name` varchar(32) COLLATE utf8mb4_general_ci NOT NULL COMMENT '操作人用户名',
+  `started_at` datetime(3) DEFAULT NULL COMMENT '开始',
+  `finished_at` datetime(3) DEFAULT NULL COMMENT '结束',
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `created_at` datetime(3) DEFAULT NULL,
+  `updated_at` datetime(3) DEFAULT NULL,
+  `create_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '创建人ID',
+  `update_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '修改人ID',
+  `del_flag` varchar(1) COLLATE utf8mb4_general_ci DEFAULT '0' COMMENT '删除标识（0正常 1 已删除）',
+  `remark` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '备注',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_ansible_run_no` (`run_no`),
+  KEY `idx_ar_playbook` (`playbook_id`),
+  KEY `idx_ar_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 DROP TABLE IF EXISTS `ops_cert_alert_rule`;
 CREATE TABLE `ops_cert_alert_rule` (
@@ -162,6 +235,185 @@ CREATE TABLE `ops_command_block_log` (
   KEY `idx_ops_command_block_log_instance_id` (`instance_id`),
   KEY `idx_ops_command_block_log_rule_id` (`rule_id`),
   KEY `idx_ops_command_block_log_created_at` (`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+DROP TABLE IF EXISTS `ops_config_binding`;
+CREATE TABLE `ops_config_binding` (
+  `name` varchar(64) COLLATE utf8mb4_general_ci NOT NULL COMMENT '配置项名',
+  `template_id` int NOT NULL COMMENT '模板ID',
+  `var_set_id` int NOT NULL DEFAULT '0' COMMENT '变量集ID（0 不使用）',
+  `target_type` varchar(8) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'host' COMMENT '目标类型 host/group',
+  `target_ids` varchar(1000) COLLATE utf8mb4_general_ci NOT NULL COMMENT '规范化目标ID串（,1,5,）',
+  `remote_path` varchar(512) COLLATE utf8mb4_general_ci NOT NULL COMMENT '远端文件绝对路径',
+  `file_mode` varchar(8) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '0644' COMMENT '文件权限',
+  `file_owner` varchar(32) COLLATE utf8mb4_general_ci NOT NULL COMMENT '属主（空=不改）',
+  `file_group` varchar(32) COLLATE utf8mb4_general_ci NOT NULL COMMENT '属组（空=不改）',
+  `use_sudo` varchar(1) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '0' COMMENT '使用 sudo -n（1 是 0 否）',
+  `backup_enabled` varchar(1) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '1' COMMENT '替换前备份（1 是 0 否）',
+  `backup_keep` int NOT NULL DEFAULT '5' COMMENT '备份保留份数',
+  `validate_cmd` varchar(512) COLLATE utf8mb4_general_ci NOT NULL COMMENT '校验命令（白名单）',
+  `reload_cmd` varchar(512) COLLATE utf8mb4_general_ci NOT NULL COMMENT '重载命令（白名单）',
+  `timeout` int NOT NULL DEFAULT '120' COMMENT '单主机超时秒',
+  `description` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '说明',
+  `enabled` varchar(1) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '1' COMMENT '启用状态（1 启用 0 停用）',
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `created_at` datetime(3) DEFAULT NULL,
+  `updated_at` datetime(3) DEFAULT NULL,
+  `create_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '创建人ID',
+  `update_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '修改人ID',
+  `del_flag` varchar(1) COLLATE utf8mb4_general_ci DEFAULT '0' COMMENT '删除标识（0正常 1 已删除）',
+  `remark` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '备注',
+  PRIMARY KEY (`id`),
+  KEY `idx_config_binding_template` (`template_id`),
+  KEY `idx_config_binding_enabled` (`enabled`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+DROP TABLE IF EXISTS `ops_config_deploy_host`;
+CREATE TABLE `ops_config_deploy_host` (
+  `task_id` int NOT NULL COMMENT '任务ID',
+  `instance_id` int NOT NULL COMMENT '主机ID',
+  `instance_name` varchar(64) COLLATE utf8mb4_general_ci NOT NULL COMMENT '主机名快照',
+  `instance_ip` varchar(64) COLLATE utf8mb4_general_ci NOT NULL COMMENT 'IP快照',
+  `port` int NOT NULL DEFAULT '22' COMMENT 'SSH端口',
+  `key_id` int NOT NULL DEFAULT '0' COMMENT '凭证ID',
+  `key_name` varchar(64) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '凭证名',
+  `key_user` varchar(64) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '登录用户',
+  `status` varchar(16) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'pending' COMMENT '主机状态',
+  `stage` varchar(16) COLLATE utf8mb4_general_ci NOT NULL COMMENT '最后所处阶段',
+  `rendered_preview` longtext COLLATE utf8mb4_general_ci COMMENT '掩码后的渲染内容',
+  `render_hash` varchar(64) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '真实渲染内容sha256',
+  `vars_snapshot` text COLLATE utf8mb4_general_ci COMMENT '该主机掩码变量快照JSON',
+  `commands_preview` text COLLATE utf8mb4_general_ci COMMENT '命令步骤预览JSON',
+  `backup_path` varchar(512) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '备份文件路径',
+  `had_original` varchar(1) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '0' COMMENT '替换前原文件是否存在（1 是 0 否）',
+  `rolled_back` varchar(1) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '0' COMMENT '是否已回滚成功（1 是 0 否）',
+  `rollback_error` varchar(1000) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '回滚失败原因',
+  `error` varchar(1000) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '失败原因（含阶段）',
+  `output` text COLLATE utf8mb4_general_ci COMMENT '步骤输出汇总（截断）',
+  `duration_ms` bigint NOT NULL DEFAULT '0' COMMENT '耗时毫秒',
+  `started_at` datetime(3) DEFAULT NULL COMMENT '开始',
+  `finished_at` datetime(3) DEFAULT NULL COMMENT '结束',
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `created_at` datetime(3) DEFAULT NULL,
+  `updated_at` datetime(3) DEFAULT NULL,
+  `create_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '创建人ID',
+  `update_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '修改人ID',
+  `del_flag` varchar(1) COLLATE utf8mb4_general_ci DEFAULT '0' COMMENT '删除标识（0正常 1 已删除）',
+  `remark` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '备注',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_dh_task_instance` (`task_id`,`instance_id`),
+  KEY `idx_dh_task` (`task_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+DROP TABLE IF EXISTS `ops_config_deploy_task`;
+CREATE TABLE `ops_config_deploy_task` (
+  `task_no` varchar(32) COLLATE utf8mb4_general_ci NOT NULL COMMENT '任务号 CD<YYYYMMDD>-<id六位>',
+  `action` varchar(16) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'deploy' COMMENT 'deploy 下发 / rollback 回滚',
+  `source_task_id` int NOT NULL DEFAULT '0' COMMENT '回滚任务指向原下发任务ID',
+  `binding_id` int NOT NULL DEFAULT '0' COMMENT '来源配置项ID',
+  `template_id` int NOT NULL COMMENT '模板ID',
+  `template_version_id` int NOT NULL COMMENT '使用的模板版本ID',
+  `template_version_no` int NOT NULL COMMENT '版本号快照',
+  `ticket_id` int NOT NULL DEFAULT '0' COMMENT '关联工单ID（预留）',
+  `spec_snapshot` longtext COLLATE utf8mb4_general_ci NOT NULL COMMENT '配置快照JSON',
+  `vars_snapshot` text COLLATE utf8mb4_general_ci NOT NULL COMMENT '掩码后的变量快照JSON',
+  `status` varchar(16) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'preview' COMMENT '任务状态',
+  `total_hosts` int NOT NULL DEFAULT '0' COMMENT '目标主机数',
+  `success_hosts` int NOT NULL DEFAULT '0' COMMENT '成功数',
+  `fail_hosts` int NOT NULL DEFAULT '0' COMMENT '失败数',
+  `rollback_started` varchar(1) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '0' COMMENT '是否已发起回滚（1 是 0 否）',
+  `operator_id` int NOT NULL COMMENT '操作人ID',
+  `operator_name` varchar(32) COLLATE utf8mb4_general_ci NOT NULL COMMENT '操作人用户名',
+  `error` varchar(1000) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '任务级失败原因',
+  `started_at` datetime(3) DEFAULT NULL COMMENT '执行开始',
+  `finished_at` datetime(3) DEFAULT NULL COMMENT '执行结束',
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `created_at` datetime(3) DEFAULT NULL,
+  `updated_at` datetime(3) DEFAULT NULL,
+  `create_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '创建人ID',
+  `update_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '修改人ID',
+  `del_flag` varchar(1) COLLATE utf8mb4_general_ci DEFAULT '0' COMMENT '删除标识（0正常 1 已删除）',
+  `remark` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '备注',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_config_deploy_task_no` (`task_no`),
+  KEY `idx_cdt_source` (`source_task_id`),
+  KEY `idx_cdt_binding` (`binding_id`),
+  KEY `idx_cdt_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+DROP TABLE IF EXISTS `ops_config_template`;
+CREATE TABLE `ops_config_template` (
+  `name` varchar(64) COLLATE utf8mb4_general_ci NOT NULL COMMENT '模板名',
+  `category` varchar(32) COLLATE utf8mb4_general_ci NOT NULL COMMENT '分类',
+  `description` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '说明',
+  `enabled` varchar(1) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '1' COMMENT '启用状态（1 启用 0 停用）',
+  `published_version_id` int NOT NULL DEFAULT '0' COMMENT '当前发布版本ID',
+  `published_at` datetime(3) DEFAULT NULL COMMENT '最近发布时间',
+  `published_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '最近发布人用户名',
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `created_at` datetime(3) DEFAULT NULL,
+  `updated_at` datetime(3) DEFAULT NULL,
+  `create_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '创建人ID',
+  `update_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '修改人ID',
+  `del_flag` varchar(1) COLLATE utf8mb4_general_ci DEFAULT '0' COMMENT '删除标识（0正常 1 已删除）',
+  `remark` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '备注',
+  PRIMARY KEY (`id`),
+  KEY `idx_config_template_enabled` (`enabled`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+DROP TABLE IF EXISTS `ops_config_template_change`;
+CREATE TABLE `ops_config_template_change` (
+  `template_id` int NOT NULL COMMENT '模板ID',
+  `action` varchar(16) COLLATE utf8mb4_general_ci NOT NULL COMMENT 'publish 发布 / rollback 回滚',
+  `from_version_id` int NOT NULL DEFAULT '0' COMMENT '原发布版本ID',
+  `from_version_no` int NOT NULL DEFAULT '0' COMMENT '原发布版本号',
+  `to_version_id` int NOT NULL COMMENT '新发布版本ID',
+  `to_version_no` int NOT NULL COMMENT '新发布版本号',
+  `operator_id` int NOT NULL COMMENT '操作人ID',
+  `operator_name` varchar(32) COLLATE utf8mb4_general_ci NOT NULL COMMENT '操作人用户名',
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `created_at` datetime(3) DEFAULT NULL,
+  `updated_at` datetime(3) DEFAULT NULL,
+  `create_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '创建人ID',
+  `update_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '修改人ID',
+  `del_flag` varchar(1) COLLATE utf8mb4_general_ci DEFAULT '0' COMMENT '删除标识（0正常 1 已删除）',
+  `remark` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '备注',
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+DROP TABLE IF EXISTS `ops_config_template_version`;
+CREATE TABLE `ops_config_template_version` (
+  `template_id` int NOT NULL COMMENT '模板ID',
+  `version_no` int NOT NULL COMMENT '版本号',
+  `content` longtext COLLATE utf8mb4_general_ci NOT NULL COMMENT '模板内容',
+  `variable_defs` text COLLATE utf8mb4_general_ci COMMENT '变量定义JSON',
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `created_at` datetime(3) DEFAULT NULL,
+  `updated_at` datetime(3) DEFAULT NULL,
+  `create_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '创建人ID',
+  `update_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '修改人ID',
+  `del_flag` varchar(1) COLLATE utf8mb4_general_ci DEFAULT '0' COMMENT '删除标识（0正常 1 已删除）',
+  `remark` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '备注',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_ctv_template_version` (`template_id`,`version_no`),
+  KEY `idx_ctv_template` (`template_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+DROP TABLE IF EXISTS `ops_config_var_set`;
+CREATE TABLE `ops_config_var_set` (
+  `name` varchar(64) COLLATE utf8mb4_general_ci NOT NULL COMMENT '变量集名',
+  `description` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '说明',
+  `vars` longtext COLLATE utf8mb4_general_ci COMMENT '变量JSON数组（敏感值为密文）',
+  `enabled` varchar(1) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '1' COMMENT '启用状态（1 启用 0 停用）',
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `created_at` datetime(3) DEFAULT NULL,
+  `updated_at` datetime(3) DEFAULT NULL,
+  `create_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '创建人ID',
+  `update_by` varchar(32) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '修改人ID',
+  `del_flag` varchar(1) COLLATE utf8mb4_general_ci DEFAULT '0' COMMENT '删除标识（0正常 1 已删除）',
+  `remark` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '备注',
+  PRIMARY KEY (`id`),
+  KEY `idx_config_varset_enabled` (`enabled`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 DROP TABLE IF EXISTS `ops_dangerous_command`;

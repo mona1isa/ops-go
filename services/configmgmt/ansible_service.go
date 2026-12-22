@@ -980,7 +980,10 @@ func (s *AnsibleService) executeRun(runId int) {
 			"status": AnsibleRunFailed, "exit_code": code, "error": truncateField(msg, 1000),
 			"finished_at": fin,
 		}
-		models.DB.Model(&models.OpsAnsibleRun{}).Where("id = ?", runId).Updates(updates)
+		// 同样避免覆盖 RunCancel 已写入的 cancelled 状态。
+		models.DB.Model(&models.OpsAnsibleRun{}).
+			Where("id = ? AND status IN ?", runId, []string{AnsibleRunPending, AnsibleRunRunning}).
+			Updates(updates)
 	}
 
 	ver, err := loadPlaybookVersionById(run.PlaybookVersionId)
@@ -1145,11 +1148,15 @@ func (s *AnsibleService) runAnsibleProcess(plan *ansibleExecPlan, failRun func(c
 				recapJSON = string(b)
 			}
 		}
-		models.DB.Model(&models.OpsAnsibleRun{}).Where("id = ?", run.ID).Updates(map[string]any{
-			"status": status, "exit_code": exitCode, "output": output,
-			"output_truncated": BoolFlag(truncated), "host_summary": recapJSON,
-			"error": truncateField(errMsg, 1000), "finished_at": fin,
-		})
+		// 仅当记录仍处于 pending/running 时写入终态：RunCancel 可能已把状态置为 cancelled，
+		// 此处无条件覆盖会把取消结果冲掉（取消竞态）。
+		models.DB.Model(&models.OpsAnsibleRun{}).
+			Where("id = ? AND status IN ?", run.ID, []string{AnsibleRunPending, AnsibleRunRunning}).
+			Updates(map[string]any{
+				"status": status, "exit_code": exitCode, "output": output,
+				"output_truncated": BoolFlag(truncated), "host_summary": recapJSON,
+				"error": truncateField(errMsg, 1000), "finished_at": fin,
+			})
 	}
 	if ctx.Err() != nil {
 		finish(AnsibleRunCancelled, 0, "", false, "执行已取消")
@@ -1338,7 +1345,7 @@ func (s *AnsibleService) RunDetail(actor *Actor, id int) (*api.AnsibleRunDetail,
 	return &api.AnsibleRunDetail{
 		Id: run.ID, RunNo: run.RunNo, PlaybookId: run.PlaybookId, PlaybookName: pbName,
 		PlaybookVersionId: run.PlaybookVersionId, VersionNo: run.VersionNo, TicketId: run.TicketId,
-		CheckMode: run.CheckMode, TargetType: run.TargetType, TargetIds: targetIds,
+		CheckMode: run.CheckMode, TargetType: run.TargetType, TargetIds: targetIds, TargetCount: len(targetIds),
 		VarSetId: run.VarSetId, ExtraVars: run.ExtraVars, VarsSnapshot: run.VarsSnapshot,
 		Timeout: run.Timeout, Status: run.Status, ExitCode: run.ExitCode, Output: run.Output,
 		OutputTruncated: run.OutputTruncated, HostSummary: recap, Error: run.Error,

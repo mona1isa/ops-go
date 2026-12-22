@@ -97,6 +97,14 @@ func (o *hostOutput) String() string {
 	return s
 }
 
+// maskHostResult 对单主机结果的对外/落库文本字段做敏感值掩码。
+// 远端 output/error 可能回显含敏感值的配置内容，必须在落库与详情返回前统一处理。
+func maskHostResult(res *HostResult, secrets []string) {
+	res.Output = MaskSensitive(res.Output, secrets)
+	res.Error = MaskSensitive(res.Error, secrets)
+	res.RollbackError = MaskSensitive(res.RollbackError, secrets)
+}
+
 func stepErrText(err error, exitCode int, output string) string {
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {

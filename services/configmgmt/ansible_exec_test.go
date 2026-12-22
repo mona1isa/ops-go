@@ -242,6 +242,22 @@ func TestRunAnsibleCommand(t *testing.T) {
 	}
 }
 
+// TestRunAnsibleCommandRealRunnerTruncated 用真实 execRunner 验证输出超限时
+// truncated 能正确回传（修复 LimitedBuffer 上限恰为 limit 导致截断标记恒为 0 的缺陷）。
+func TestRunAnsibleCommandRealRunnerTruncated(t *testing.T) {
+	res := RunAnsibleCommand(context.Background(), execRunner{}, "sh",
+		[]string{"-c", "yes a | head -c 300000"}, MinimalAnsibleEnv("/tmp"), "/tmp")
+	if res.Err != nil {
+		t.Fatalf("真实 runner 执行失败：%v", res.Err)
+	}
+	if !res.Truncated {
+		t.Fatalf("输出超过 %d 字节应标记 truncated", AnsibleOutputLimit)
+	}
+	if len(res.Output) != AnsibleOutputLimit {
+		t.Fatalf("输出应被截断到 %d 字节，实际 %d", AnsibleOutputLimit, len(res.Output))
+	}
+}
+
 func TestPlayRecapJSONRoundTrip(t *testing.T) {
 	b, err := json.Marshal(ParsePlayRecap("web-01 : ok=1 changed=0 unreachable=0 failed=0 skipped=0"))
 	if err != nil {

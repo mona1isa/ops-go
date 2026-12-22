@@ -118,10 +118,20 @@
 
 ### 5. 配置管理
 
-- [ ] Ansible Playbook 集成（已有批量执行基础，可对接 Ansible）
-- [ ] 配置文件模板管理（Jinja2 模板渲染）
-- [ ] 配置版本控制与对比
-- [ ] 配置下发与同步
+> 状态（2026-12-22）：代码完成、验收返工项已修复（本地构建/单测通过）、**未部署、未复验**；返工清单与恢复后执行顺序见 `docs/pending-work.md`，修复明细见本文件「缺陷修复记录」2026-12-22 条目。以下四项按约定仍标 `[~]`，待测试工程师复验通过并部署后再改 `[x]`。
+
+- [~] Ansible Playbook 集成（已有批量执行基础，可对接 Ansible）
+  - 已实现（代码完成、验收返工、未部署）：Playbook 与不可变版本、发布/回滚、执行预览/执行/取消、`output_truncated` 与超时、依赖检测降级（设计见 `docs/config-management-design.md`）；后端 `models/ops_ansible_{playbook,playbook_version,run}.go`、`services/configmgmt/ansible_service.go`、`ansible_exec.go`、`ansible_proc_*.go`、`controllers/configmgmt/`、`routers/config_router.go`、`services/configmgmt/menu_seed.go`；前端 `ops-go-ui/src/views/config/ansible/`（含 `PlaybookEditor.vue`、`AnsibleExecuteDialog.vue`）、`src/api/config/index.ts`、`src/types/views.d.ts`。
+  - 返工项（2026-12-22 已修复，待复验）：执行详情缺 `targetCount`；`output_truncated` 恒 0（`LimitedBuffer` 截断标记失效）；取消与 finish 竞态；版本抽屉查看/对比按钮缺权限。详见 `docs/pending-work.md` 第 2 节与本文件「缺陷修复记录」2026-12-22 条目。
+- [~] 配置文件模板管理（Jinja2 模板渲染）
+  - 已实现（代码完成、验收返工、未部署）：模板 CRUD、变量定义与类型校验、渲染预览、模板版本与内容/变量 diff、发布；变量集 CRUD/启停与敏感值加密（`models/ops_config_template*.go`、`ops_config_var_set.go`、`services/configmgmt/{template_service,varset_service,render,variables,diff}.go`）；前端 `ops-go-ui/src/views/config/template/`、`src/views/config/variable/`。
+  - 返工项（2026-12-22 已修复，待复验）：变量集敏感开关切换后 `hasValue` 未重置导致提示与实际保存不一致。详见 `docs/pending-work.md` 第 2 节与本文件「缺陷修复记录」2026-12-22 条目。
+- [~] 配置版本控制与对比
+  - 已实现（代码完成、验收返工、未部署）：版本号/发布/回滚变更记录、内容行级 diff 与变量定义 diff、配置项列表返回模板版本信息（返工中）；后端 `models/ops_config_template_version.go`、`ops_config_template_change.go`、`services/configmgmt/{template_service,diff}.go`；前端 `ops-go-ui/src/views/config/components/DiffView.vue`、`TemplateEditor.vue`/`PlaybookEditor.vue` 版本抽屉。
+  - 返工项（2026-12-22 已修复，待复验）：`BindingRow` 缺 `templateVersionNo`/`templateEnabled`；配置项列表区分「已停用/未发布」待前端同步。详见 `docs/pending-work.md` 第 2 节与本文件「缺陷修复记录」2026-12-22 条目。
+- [~] 配置下发与同步
+  - 已实现（代码完成、验收返工、未部署）：配置项绑定与目标主机/分组展开、渲染 → 备份 → 临时文件 → 原子替换 → 校验/reload、预览确认（乐观锁）、失败自动回滚、手工回滚、执行历史与每主机结果；后端 `models/ops_config_binding.go`、`ops_config_deploy_task.go`、`ops_config_deploy_host.go`、`services/configmgmt/{binding_service,deploy_service,deploy_host,target_service,remote,commands}.go`；前端 `ops-go-ui/src/views/config/binding/`、`src/views/config/deploy/`。
+  - 返工项（2026-12-22 已修复，待复验）：【高】下发/回滚 `output`/`error` 未做敏感值掩码；手工回滚未复核操作人主机授权与凭证；【阻断】`models/pgdialect.go` 对无宽度 `longtext/mediumtext` 未映射为 `text`，PG 重启迁移会失败。详见 `docs/pending-work.md` 第 2 节与本文件「缺陷修复记录」2026-12-22 条目。
 
 ### 6. 资产管理 (CMDB)（已实现，自动发现除外）
 
@@ -261,7 +271,10 @@
   - 前端：`ops-go-ui/src/views/instance/importDialog.vue`（模板下载 + 拖拽上传 + 结果概览与失败明细表）、`views/instance/index.vue` 工具栏「批量导入」按钮、`api/instance/index.ts` 两个新接口
   - 测试：`ops-go/services/instance/import_service_test.go`（模板自解析、CSV 行解析、表头/扩展名拒绝、默认值与 GB→MB 换算、分组凭证名称解析、10 类非法输入、文件内重名与重复 IP）
 - [ ] 批量导出主机清单（Excel/CSV）——**2026-10-23 决定：不做**
-- [ ] 批量调整分组 / 批量绑定凭证
+- [x] 批量调整分组 / 批量绑定凭证（2026-12-22）
+  - 后端已有接口：`/api/group/instance/ops`（`services/instance/group_service.go` 的 `GroupInstanceOps`，add/remove）与 `/api/instance/key/bind-instances`（`services/instance/keys_service.go` 的 `BindInstances`）；本次补齐前端入口。
+  - 前端：`ops-go-ui/src/views/instance/index.vue` 主机列表工具栏新增「批量调整分组」「批量绑定凭证」按钮，复用多选 `selectedHostIds`，弹窗选分组/凭证后调用上述接口；`src/api/keys/index.ts` 新增 `batchBindInstances`（`/api/instance/key/bind-instances`），分组操作复用 `groupApi.groupInstanceOps`。
+  - 验证：`npx vite build`、`npx vitest run`（5 spec / 14 用例）通过；未做真实环境联调（与部署一并待确认）。
 
 ---
 
@@ -278,7 +291,7 @@
 >
 > 进度更新（2026-10-20）：通知渠道扩展已完成（邮件/钉钉/企业微信/飞书，后端 `services/monitor/robot|mail/` + 前端渠道页按类型渲染，单测通过；机器人真机验证与邮件配置待生产接入）。第一阶段仅剩 **告警增强**（多条件组合、告警升级策略）一项监控侧缺口。（2026-12-01 补记：多条件组合告警已完成，升级策略仍决定暂不实施。）
 >
-> 数据库初始化：`ops-go/sql/ops-go.sql` 为从运行库导出的全量 DDL（40 张表，含 CREATE DATABASE，供全新环境一键执行；含 DROP TABLE，勿在已有数据环境执行）。表结构变更后用 `cd ops-go && go run ./cmd/sqldump > sql/ops-go.sql` 重新生成（工具在 `ops-go/cmd/sqldump/`）；但 cmd/sqldump 只认 MySQL DSN，线上已切 PG，所以 PG 侧用 `go run ./cmd/pgdump -pg "<PG DSN>" > sql/ops-go-pg.sql` 重生成，MySQL 快照的新表需手写补入。（2026-12-01 待办：`sql/ops-go-pg.sql` 尚未包含组合告警新增的 `ops_monitor_group_rule` 表与 `ops_monitor_alert_event.group_rule_id` 列，需连运行库重生成 PG 快照；全新环境靠应用启动 AutoMigrate 建表不受影响。）
+> 数据库初始化：`ops-go/sql/ops-go.sql` 为从运行库导出的全量 DDL（40 张表，含 CREATE DATABASE，供全新环境一键执行；含 DROP TABLE，勿在已有数据环境执行）。表结构变更后用 `cd ops-go && go run ./cmd/sqldump > sql/ops-go.sql` 重新生成（工具在 `ops-go/cmd/sqldump/`）；但 cmd/sqldump 只认 MySQL DSN，线上已切 PG，所以 PG 侧用 `go run ./cmd/pgdump -pg "<PG DSN>" > sql/ops-go-pg.sql` 重生成，MySQL 快照的新表需手写补入。（2026-12-01 待办：`sql/ops-go-pg.sql` 尚未包含组合告警新增的 `ops_monitor_group_rule` 表与 `ops_monitor_alert_event.group_rule_id` 列，需连运行库重生成 PG 快照；全新环境靠应用启动 AutoMigrate 建表不受影响。**2026-12-22 核对已解决**：PG 快照已含 `ops_monitor_group_rule` 与 `group_rule_id`，并已同步工单 7 表与配置管理 10 表，当前 PG 68 表 / MySQL 58 表；配置管理 10 表线上尚未建，须先修复 `models/pgdialect.go` 的 `longtext` 映射再重启迁移，详见 `docs/pending-work.md`。）
 >
 > 运维配套（2026-10-22）：运行日志 `ops-go/logs/ops-go.log` 已改为按天切割，配置模板 `ops-go/deploy/logrotate-ops-go`（安装到 `/etc/logrotate.d/ops-go`，由 logrotate.timer 每天 00:00 触发）。因服务是 `nohup >> ops-go.log` 启动、进程持有同一 fd，必须使用 `copytruncate`；保留 30 份，历史文件为 `ops-go.log-YYYYMMDD`，次日自动 gzip。已于运行中的进程上强制验证一次：切割后新日志仍写入同一文件。
 
@@ -301,6 +314,39 @@
 ---
 
 ## 缺陷修复记录
+
+### 配置管理验收返工修复（2026-12-22）
+
+**背景**：配置管理代码完成但 QA 验收结论「需返工」；额度恢复后按 `docs/pending-work.md` 第 2 节修复 7 项后端 + 4 项前端问题。以下为代码层修复明细；**尚未部署、尚未复验**，第 5 节四项仍标 `[~]`。
+
+**后端修复**：
+
+- **【阻断】`models/pgdialect.go` 无宽度 `longtext`/`mediumtext` 映射**：`pgTypeOfTag` 原 `else` 分支对无宽度标签提前 `return`，使后面的 `case "longtext","mediumtext"` 永远不可达。改为先按 `base` 统一匹配整型别名/`datetime`/`timestamp`/`longtext`/`mediumtext`（带或不带宽度），PG 下映射为 `text`。新增 `models/pgdialect_test.go` 覆盖带/不带宽度两类及整型/时间别名（含线上触发字段 `ops_config_template_version.content`、`ops_ticket.content`）。
+- **敏感值掩码下发/回滚输出**：`renderForHost` 现在返回 `secrets`；`executeOneHost` 在落库前对 `res.Output/Error/RollbackError` 调用 `maskHostResult`；回滚 `ExecuteRollbackTask` 经 `resolveTaskSecrets` 按任务快照重新解析变量集得到敏感值（不落库），同样掩码后再落库/返回。敏感值只来自变量集，`host.*` 与覆盖变量不敏感，故与主机无关。新增 `TestMaskHostResult`。
+- **Ansible `output_truncated` 恒 0**：`execRunner` 的输出缓冲上限由 `AnsibleOutputLimit` 改为 `AnsibleOutputLimit+1`，真实进程超限时多留 1 字节，`RunAnsibleCommand` 通过 `len(output) > limit` 识别截断并标记。新增 `TestRunAnsibleCommandRealRunnerTruncated`（真实 `sh` 输出 300KB）。
+- **`AnsibleRunDetail` 缺 `targetCount`**：`controllers/configmgmt/api/config_response.go` 增加 `TargetCount int`（`targetCount`）；`RunDetail` 赋值 `len(targetIds)`，与列表口径一致。
+- **`BindingRow` 缺模板发布信息**：增加 `TemplateVersionNo`/`TemplateEnabled`；`binding_service.go` 新增 `loadTemplatePublishInfo`（分别查模板与版本表，PG/MySQL 通用），列表逐行回填「已发布版本号/启用状态」。
+- **手工回滚复核授权**：`Rollback` 在创建回滚任务前调用 `recheckTaskPrereqs`，按当前操作人复核目标主机授权与凭证可用性，不通过则拒绝发起。
+- **Ansible 取消竞态**：`executeRun` 的 `finish` 与 `failRun` 更新统一加 `status IN ('pending','running')` 条件，避免覆盖 `RunCancel` 已写入的 `cancelled`。
+
+**前端修复**：
+
+- `TemplateEditor.vue`/`PlaybookEditor.vue` 版本抽屉「查看」「对比」分别补 `config:template:version-detail`/`config:template:diff`、`config:ansible:version-detail`/`config:ansible:diff`（已核对 `menu_seed.go` 权限点一致）。
+- `variable/index.vue` 的 `onVarSensitiveChange` 两个方向均重置 `hasValue=false`，消除「已设置，留空不修改」提示与留空即清空的实际行为不一致。
+- `binding/index.vue` 模板列优先用行字段 `templateVersionNo`（>0 显示 `vN`，`templateEnabled==='0'` 追加「已停用」；否则「未发布版本」），编辑回填改走 `templateVersionOf(row)`；`views.d.ts` 补 `templateEnabled`，`AnsibleRunDetailType` 显式补 `targetCount`。
+
+**验证**：`DB_AUTOINIT=off go build ./...`、`DB_AUTOINIT=off go test ./services/configmgmt/ ./controllers/configmgmt/... ./models/`、`go vet ./services/configmgmt/ ./models/` 通过；前端 `npx vite build`、`npx vitest run`（5 spec / 14 用例）通过。待测试工程师复验接口/菜单权限、配置渲染与下发、敏感值掩码、Ansible 截断与取消、回滚授权后再部署。
+
+### 第三阶段欠账清理（2026-12-22）
+
+**背景**：按 `docs/pending-work.md` 第 3 节顺序处理第三阶段欠账（①→②→③→⑤）；④（短信/告警升级）沿用此前「暂不实施」结论，⑥/⑦/⑧/⑨ 已完成。以下均为代码层完成、本地构建/单测通过，**未部署、未真实环境联调**。
+
+- **① 审计表保留期清理**：新增 `services/logs/audit_log_cleanup.go`，统一清理 `sys_log`、`ops_command_block_log`、`ops_db_query_log`、`ops_monitor_alert_event`、`ops_monitor_notify_log`；`AUDIT_LOG_RETENTION_DAYS` 控制（默认 180 天，<=0 关闭），按主键分批 `Pluck` 后 `DELETE ... IN`（PG/MySQL 通用），`main.go` 启动。
+- **② 会话录像命令级检索**：新增 `services/instance/cast_commands.go`（asciinema v2 `.cast` 事件解析 + 用户回显输入行还原：回车成行、退格删除、ANSI 转义剔除），`SessionRecordService.SearchCommands` 按用户/实例/时间过滤并检索关键词（上限 500 条）；接口 `GET /api/session-record/search-commands`；前端 `terminal/record.vue` 加「命令检索」弹窗；单测 `cast_commands_test.go` 2 项通过。
+- **③ 批量调整分组 / 批量绑定凭证**：后端接口本已存在（`/api/group/instance/ops`、`/api/instance/key/bind-instances`）；前端 `instance/index.vue` 主机列表加两个批量按钮与弹窗，`keys/index.ts` 新增 `batchBindInstances`；第 18 节该项标 `[x]`。
+- **⑤ 监控采集 Windows 边界**：`services/monitor/datasource/assets/collect.sh` 增 `MINGW*|MSYS*|CYGWIN*` 分支，通过 `powershell.exe` 采集 CPU/内存/运行时长/进程数/监听端口/磁盘并输出同构 JSON；`bash -n` 语法检查通过。
+
+**验证**：`DB_AUTOINIT=off go build ./...`、`DB_AUTOINIT=off go test ./services/instance/ ./services/configmgmt/ ./models/`、前端 `npx vite build`、`npx vitest run`（5 spec / 14 用例）通过。
 
 ### 工单/审批流程模块交付与 QA 修复（2026-12-21）
 

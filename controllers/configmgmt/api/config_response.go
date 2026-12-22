@@ -183,20 +183,22 @@ type VarSetOption struct {
 
 // BindingRow 配置项列表行
 type BindingRow struct {
-	Id           int       `json:"id"`
-	Name         string    `json:"name"`
-	TemplateId   int       `json:"templateId"`
-	TemplateName string    `json:"templateName"`
-	VarSetId     int       `json:"varSetId"`
-	VarSetName   string    `json:"varSetName"`
-	TargetType   string    `json:"targetType"`
-	TargetCount  int       `json:"targetCount"`
-	RemotePath   string    `json:"remotePath"`
-	ValidateCmd  string    `json:"validateCmd"`
-	ReloadCmd    string    `json:"reloadCmd"`
-	UseSudo      string    `json:"useSudo"`
-	Enabled      string    `json:"enabled"`
-	UpdatedAt    time.Time `json:"updatedAt"`
+	Id                int       `json:"id"`
+	Name              string    `json:"name"`
+	TemplateId        int       `json:"templateId"`
+	TemplateName      string    `json:"templateName"`
+	TemplateVersionNo int       `json:"templateVersionNo"`
+	TemplateEnabled   string    `json:"templateEnabled"`
+	VarSetId          int       `json:"varSetId"`
+	VarSetName        string    `json:"varSetName"`
+	TargetType        string    `json:"targetType"`
+	TargetCount       int       `json:"targetCount"`
+	RemotePath        string    `json:"remotePath"`
+	ValidateCmd       string    `json:"validateCmd"`
+	ReloadCmd         string    `json:"reloadCmd"`
+	UseSudo           string    `json:"useSudo"`
+	Enabled           string    `json:"enabled"`
+	UpdatedAt         time.Time `json:"updatedAt"`
 }
 
 // BindingTargetItem 配置项目标项
@@ -474,6 +476,7 @@ type AnsibleRunDetail struct {
 	CheckMode         string              `json:"checkMode"`
 	TargetType        string              `json:"targetType"`
 	TargetIds         []int               `json:"targetIds"`
+	TargetCount       int                 `json:"targetCount"`
 	VarSetId          int                 `json:"varSetId"`
 	ExtraVars         string              `json:"extraVars"`
 	VarsSnapshot      string              `json:"varsSnapshot"`

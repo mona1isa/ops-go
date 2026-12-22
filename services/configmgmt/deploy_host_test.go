@@ -68,6 +68,24 @@ func testHash(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// TestMaskHostResult 验证下发/回滚结果的对外文本字段对敏感值掩码。
+func TestMaskHostResult(t *testing.T) {
+	res := HostResult{
+		Output:        "db_password=supersecret token=abc123",
+		Error:         "failed with supersecret",
+		RollbackError: "rollback supersecret and abc123",
+	}
+	maskHostResult(&res, []string{"supersecret", "abc123"})
+	for _, field := range []string{res.Output, res.Error, res.RollbackError} {
+		if strings.Contains(field, "supersecret") || strings.Contains(field, "abc123") {
+			t.Fatalf("敏感值未掩码：%q", field)
+		}
+	}
+	if !strings.Contains(res.Output, "******") {
+		t.Fatalf("应包含掩码标记：%q", res.Output)
+	}
+}
+
 func TestDeployHostSuccessPath(t *testing.T) {
 	content := "server { listen 80; }\n"
 	fr := &fakeRemote{

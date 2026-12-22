@@ -296,7 +296,10 @@ func (execRunner) Run(ctx context.Context, bin string, args []string, env []stri
 	configureProcessGroup(cmd)
 	cmd.Cancel = func() error { return killProcessGroup(cmd) }
 	cmd.WaitDelay = 5 * time.Second
-	buf := NewLimitedBuffer(AnsibleOutputLimit)
+	// 缓冲上限设为 limit+1：真实进程输出超过 limit 时多留 1 字节，
+	// 让 RunAnsibleCommand 通过 len(output) > AnsibleOutputLimit 识别到截断并标记 truncated。
+	// 若缓冲上限恰为 limit，输出被截到正好 limit 字节，截断标记永远无法回传。
+	buf := NewLimitedBuffer(AnsibleOutputLimit + 1)
 	cmd.Stdout = buf
 	cmd.Stderr = buf
 	runErr := cmd.Run()

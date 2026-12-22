@@ -511,23 +511,65 @@ func (s *DeployService) ExecuteDeployTask(taskId int) {
 	s.finishTask(taskId, status, success, fail, firstErr)
 }
 
-func renderForHost(defs []VariableDef, parsed *ParsedTemplate, usedNames []string, varSetVals map[string]string, varSetSens map[string]bool, overrides map[string]string, host models.OpsInstance) (content string, hash string, err error) {
+// resolveTaskSecrets 按任务快照重新解析变量，取出敏感值列表（仅内存，不落库）。
+// 敏感值只来自变量集（host.* 不敏感、覆盖变量不允许敏感），因此与具体主机无关。
+// 解析失败时返回 nil（回滚仍继续，只是无法掩码，不阻断执行）。
+func resolveTaskSecrets(templateVersionId int, spec DeploySpec) []string {
+	if templateVersionId <= 0 {
+		return nil
+	}
+	ver, err := loadTemplateVersionById(templateVersionId)
+	if err != nil || ver == nil {
+		return nil
+	}
+	defs, parsed, err := ValidateTemplateContentAndDefs(ver.Content, ver.VariableDefs)
+	if err != nil {
+		return nil
+	}
+	usedSet := map[string]bool{}
+	usedNames := make([]string, 0)
+	for _, ref := range parsed.Vars() {
+		if !usedSet[ref.Name] {
+			usedSet[ref.Name] = true
+			usedNames = append(usedNames, ref.Name)
+		}
+	}
+	var varSetVals map[string]string
+	var varSetSens map[string]bool
+	if spec.VarSetId > 0 {
+		vals, sens, err := loadVarSetPlain(spec.VarSetId)
+		if err != nil {
+			return nil
+		}
+		varSetVals, varSetSens = vals, sens
+	}
+	_, _, secrets, err := ResolveVariables(ResolveInput{
+		Defs: defs, Used: usedNames, VarSet: varSetVals, VarSetSensitive: varSetSens,
+		Overrides: spec.Overrides,
+	})
+	if err != nil {
+		return nil
+	}
+	return secrets
+}
+
+func renderForHost(defs []VariableDef, parsed *ParsedTemplate, usedNames []string, varSetVals map[string]string, varSetSens map[string]bool, overrides map[string]string, host models.OpsInstance) (content string, hash string, secrets []string, err error) {
 	hostVars := map[string]string{
 		"host.id": strconv.Itoa(host.ID), "host.name": host.Name, "host.ip": host.Ip, "host.os": host.Os,
 	}
-	_, values, _, err := ResolveVariables(ResolveInput{
+	_, values, secrets, err := ResolveVariables(ResolveInput{
 		Defs: defs, Used: usedNames, VarSet: varSetVals, VarSetSensitive: varSetSens,
 		Overrides: overrides, Host: hostVars,
 	})
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	realRendered, _, err := parsed.Render(values)
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	sum := sha256.Sum256([]byte(realRendered))
-	return realRendered, hex.EncodeToString(sum[:]), nil
+	return realRendered, hex.EncodeToString(sum[:]), secrets, nil
 }
 
 func (s *DeployService) executeOneHost(spec *DeploySpec, hr models.OpsConfigDeployHost, defs []VariableDef, parsed *ParsedTemplate, usedNames []string, varSetVals map[string]string, varSetSens map[string]bool) HostResult {
@@ -544,7 +586,7 @@ func (s *DeployService) executeOneHost(spec *DeploySpec, hr models.OpsConfigDepl
 	if err := models.DB.Where("id = ?", hr.InstanceId).First(&host).Error; err != nil {
 		return fail(StageRender, "目标主机不存在")
 	}
-	content, hash, err := renderForHost(defs, parsed, usedNames, varSetVals, varSetSens, spec.Overrides, host)
+	content, hash, secrets, err := renderForHost(defs, parsed, usedNames, varSetVals, varSetSens, spec.Overrides, host)
 	if err != nil {
 		return fail(StageRender, err.Error())
 	}
@@ -576,6 +618,8 @@ func (s *DeployService) executeOneHost(spec *DeploySpec, hr models.OpsConfigDepl
 	defer remote.Close()
 	res := DeployToHost(context.Background(), remote, spec.hostSpec(), []byte(content), hr.RenderHash)
 	res.StartedAt = started
+	// 远端输出/错误可能回显含敏感值的配置内容，落库与详情返回前统一掩码。
+	maskHostResult(&res, secrets)
 	return res
 }
 
@@ -776,6 +820,11 @@ func (s *DeployService) Rollback(taskId int, actor *Actor, comment string) (int,
 	if len(origHosts) == 0 {
 		return 0, badRequest("原任务没有可回滚的成功主机")
 	}
+	// 手工回滚前按当前操作人复核目标主机授权与凭证可用性，复用下发确认的口径。
+	// 不通过则拒绝发起回滚，避免操作人越权操作原任务里自己无权访问的主机。
+	if err := (&DeployService{}).recheckTaskPrereqs(&orig, origHosts, actor); err != nil {
+		return 0, err
+	}
 	rollbackTaskId := 0
 	now := time.Now()
 	txErr := models.DB.Transaction(func(tx *gorm.DB) error {
@@ -849,6 +898,9 @@ func (s *DeployService) ExecuteRollbackTask(rollbackTaskId int) {
 		s.finishTask(task.ID, DeployStatusFailed, 0, task.TotalHosts, "任务配置快照损坏")
 		return
 	}
+	// 回滚同样需要敏感值列表：远端 reload/恢复输出可能回显含敏感值的配置内容。
+	// 敏感值只来自变量集（host.* 不敏感），按任务快照重新解析一次即可，且不落库。
+	secrets := resolveTaskSecrets(task.TemplateVersionId, spec)
 	var hostRows []models.OpsConfigDeployHost
 	if err := models.DB.Where("task_id = ? AND del_flag = ?", task.ID, "0").
 		Order("instance_id asc").Find(&hostRows).Error; err != nil {
@@ -903,6 +955,8 @@ func (s *DeployService) ExecuteRollbackTask(rollbackTaskId int) {
 				}
 			}
 			fin := time.Now()
+			// 远端输出/错误回显内容统一掩码后再落库与返回。
+			maskHostResult(&res, secrets)
 			updates := map[string]any{
 				"status": res.Status, "stage": res.Stage,
 				"rolled_back":    BoolFlag(res.Status == HostDeploySuccess),
