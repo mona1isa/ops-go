@@ -175,12 +175,29 @@ func (c *TaskExecutionController) DetailHandler(ctx *gin.Context) {
 	// 编排执行额外返回步骤及每步的主机结果
 	if result.Type == models.ExecTypePipeline {
 		steps, _ := service.GetStepExecutions(request.ExecutionId)
+		// 批量取步骤引用的模板类型（1 命令 2 脚本 3 文件分发），供前端在步骤右侧展示
+		templateTypes := map[int]int8{}
+		templateIds := make([]int, 0, len(steps))
+		for _, step := range steps {
+			if step.TemplateId > 0 {
+				templateIds = append(templateIds, step.TemplateId)
+			}
+		}
+		if len(templateIds) > 0 {
+			var templates []models.OpsTaskTemplate
+			if err := models.DB.Select("id, type").Where("id IN ?", templateIds).Find(&templates).Error; err == nil {
+				for _, tpl := range templates {
+					templateTypes[tpl.ID] = tpl.Type
+				}
+			}
+		}
 		var stepDetails []gin.H
 		for _, step := range steps {
 			stepHosts, _ := service.GetExecutionHostsByStepExecId(request.ExecutionId, step.ID)
 			stepDetails = append(stepDetails, gin.H{
-				"step":  step,
-				"hosts": stepHosts,
+				"step":         step,
+				"hosts":        stepHosts,
+				"templateType": templateTypes[step.TemplateId],
 			})
 		}
 		c.Success(ctx, gin.H{
