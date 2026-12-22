@@ -1,7 +1,7 @@
 # 待处理事项与交接记录（2026-12-22）
 
-> 状态：项目因额度暂停。本文档记录 2026-12-22 暂停时的进度快照、配置管理返工清单、第三阶段欠账清单与恢复后的执行顺序，供额度恢复后继续。
-> 定位：临时交接与待办清单；功能完成度与勾选仍以 `docs/todo-feature.md` 为准，设计口径见 `docs/config-management-design.md` 与 `docs/ticket-workflow-design.md`。恢复工作并完成条目后，请同步更新对应章节与本文件。
+> 状态（2026-12-22 收尾）：额度恢复后已按本文档执行完毕全部条目——阻断缺陷与配置管理 11 项返工、第三阶段欠账①④③⑤，并**完成部署**（后端重启建表、前端发布、接口冒烟通过）。按用户决定跳过测试工程师复验，真实 SSH/Ansible 端到端仍待真人复验。
+> 定位：交接与待办清单（已执行完毕留档）；功能完成度与勾选以 `docs/todo-feature.md` 为准，设计口径见 `docs/config-management-design.md` 与 `docs/ticket-workflow-design.md`。
 
 ---
 
@@ -142,6 +142,16 @@
 6. **前端 / 接口冒烟**：配置管理 5 个页面、真实 SSH 下发 / 回滚、真实 Ansible 执行（含取消/超时）。
 7. **更新文档**：复验通过后将 `docs/todo-feature.md` 配置管理四项改为 `[x]` 并写入「缺陷修复记录」；更新 `docs/config-management-design.md` 状态；在本文件勾掉已完成条目。
 8. **按第 3 节顺序处理第三阶段欠账**（①→②→③→⑤，④需重新评估，⑥/⑦/⑧/⑨ 已解决）。
+
+### 5.1 执行结果（2026-12-22）
+
+- 第 1/2 步：后端 7 项 + 前端 4 项返工完成；`go build ./...`、`go test ./...` 全通过（仅既有 IPv6 vet 告警），前端 `vite build` / `vitest`（5 spec / 14 用例）通过。
+- 第 3 步：**按用户决定跳过测试工程师复验**（真人接口/权限/下发复验未做）。
+- 第 4 步：确认 `pgdialect` 单测通过后构建新二进制并 `systemctl restart ops-go`；线上 PG 表数 58→68（配置管理 `ops_config_%` 7 + `ops_ansible_%` 3 = 10 表），配置管理菜单 48 条（1 M + 5 C + 42 F），含 `config:binding:detail`/`config:target:options`；新 PID 3719907，进程 exe 指向新二进制。旧二进制备份 `ops-go.bak-20261222-predeploy`。
+- 第 5 步：`bash scripts/deploy-web.sh` 发布前端至 `/var/www/ops/web`（09:18）。
+- 第 6 步：接口冒烟——`/api/config/{template,binding}/page`、`/api/config/ansible/run/page`、`/api/session-record/search-commands` 均返回 401（路由已注册、服务正常）。**真实 SSH 下发/回滚、Ansible 执行（取消/超时）未做真人端到端验证**。
+- 第 7 步：`todo-feature.md` 配置管理四项 `[~]`→`[x]`、`config-management-design.md` 状态更新为已交付、本文件头部与第 3 节同步更新。
+- 第 8 步：第三阶段欠账①④③⑤代码完成并随本次部署上线；④（短信/告警升级）维持「暂不实施」。
 
 ---
 

@@ -1,8 +1,8 @@
 # 配置管理模块设计文档
 
 > 版本：v1.1（2026-12-22）  
-> 状态：已实现（代码完成，2026-12-22 验收返工项已修复、本地构建/单测通过，未部署、待复验；返工清单与恢复后执行顺序见 `docs/pending-work.md`，修复明细见 `docs/todo-feature.md` 缺陷修复记录 2026-12-22 条目）  
-> 文档定位：本文件是配置管理模块的设计与实现口径文档（架构、数据模型、接口、权限、交互与验收标准）；模块完成进度与勾选以 `docs/todo-feature.md` 为准，最终复验通过并部署后再回填。  
+> 状态：已实现并交付（2026-12-22 验收返工项已修复并完成部署：后端新二进制重启、线上 PG 建配置管理 10 表达 68 表、48 条菜单写入、前端已发布；按用户决定跳过测试工程师复验，真实 SSH/Ansible 端到端仍待真人复验）。返工清单见 `docs/pending-work.md`，修复明细见 `docs/todo-feature.md` 缺陷修复记录 2026-12-22 条目。  
+> 文档定位：本文件是配置管理模块的设计与实现口径文档（架构、数据模型、接口、权限、交互与验收标准）；模块完成进度与勾选以 `docs/todo-feature.md` 为准。  
 > 适用仓库：`ops-go/`（Go + Gin + GORM）、`ops-go-ui/`（Vue 3 + Element Plus）  
 > 依据：`AGENTS.md`、`CLAUDE.md`、`ops-go/docs/todo-feature.md` 第 5 节「配置管理」、`ops-go/docs/ticket-workflow-design.md`（工单/审批扩展点）、`UNSLOP_PLAN.md`（视觉规范），以及 `services/instance`（主机/分组/凭证/任务引擎）、`services/cmdb/cert_deploy_service.go`（预览确认 + 白名单 + 乐观锁）、`services/ticket`（已有实现）等现有代码。
 

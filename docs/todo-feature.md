@@ -118,20 +118,20 @@
 
 ### 5. 配置管理
 
-> 状态（2026-12-22）：代码完成、验收返工项已修复（本地构建/单测通过）、**未部署、未复验**；返工清单与恢复后执行顺序见 `docs/pending-work.md`，修复明细见本文件「缺陷修复记录」2026-12-22 条目。以下四项按约定仍标 `[~]`，待测试工程师复验通过并部署后再改 `[x]`。
+> 状态（2026-12-22）：验收返工项已修复并**完成部署**（后端新二进制 09:17 重启、线上 PG 由 58→68 表、配置管理 48 条菜单写入；前端已发布 `/var/www/ops/web`）。按用户决定跳过测试工程师复验（本地构建/单测/接口冒烟通过），**真实 SSH 下发/回滚、Ansible 执行等功能尚未做真人端到端复验**。返工清单见 `docs/pending-work.md`，修复明细见本文件「缺陷修复记录」2026-12-22 条目。
 
-- [~] Ansible Playbook 集成（已有批量执行基础，可对接 Ansible）
-  - 已实现（代码完成、验收返工、未部署）：Playbook 与不可变版本、发布/回滚、执行预览/执行/取消、`output_truncated` 与超时、依赖检测降级（设计见 `docs/config-management-design.md`）；后端 `models/ops_ansible_{playbook,playbook_version,run}.go`、`services/configmgmt/ansible_service.go`、`ansible_exec.go`、`ansible_proc_*.go`、`controllers/configmgmt/`、`routers/config_router.go`、`services/configmgmt/menu_seed.go`；前端 `ops-go-ui/src/views/config/ansible/`（含 `PlaybookEditor.vue`、`AnsibleExecuteDialog.vue`）、`src/api/config/index.ts`、`src/types/views.d.ts`。
-  - 返工项（2026-12-22 已修复，待复验）：执行详情缺 `targetCount`；`output_truncated` 恒 0（`LimitedBuffer` 截断标记失效）；取消与 finish 竞态；版本抽屉查看/对比按钮缺权限。详见 `docs/pending-work.md` 第 2 节与本文件「缺陷修复记录」2026-12-22 条目。
-- [~] 配置文件模板管理（Jinja2 模板渲染）
-  - 已实现（代码完成、验收返工、未部署）：模板 CRUD、变量定义与类型校验、渲染预览、模板版本与内容/变量 diff、发布；变量集 CRUD/启停与敏感值加密（`models/ops_config_template*.go`、`ops_config_var_set.go`、`services/configmgmt/{template_service,varset_service,render,variables,diff}.go`）；前端 `ops-go-ui/src/views/config/template/`、`src/views/config/variable/`。
-  - 返工项（2026-12-22 已修复，待复验）：变量集敏感开关切换后 `hasValue` 未重置导致提示与实际保存不一致。详见 `docs/pending-work.md` 第 2 节与本文件「缺陷修复记录」2026-12-22 条目。
-- [~] 配置版本控制与对比
-  - 已实现（代码完成、验收返工、未部署）：版本号/发布/回滚变更记录、内容行级 diff 与变量定义 diff、配置项列表返回模板版本信息（返工中）；后端 `models/ops_config_template_version.go`、`ops_config_template_change.go`、`services/configmgmt/{template_service,diff}.go`；前端 `ops-go-ui/src/views/config/components/DiffView.vue`、`TemplateEditor.vue`/`PlaybookEditor.vue` 版本抽屉。
-  - 返工项（2026-12-22 已修复，待复验）：`BindingRow` 缺 `templateVersionNo`/`templateEnabled`；配置项列表区分「已停用/未发布」待前端同步。详见 `docs/pending-work.md` 第 2 节与本文件「缺陷修复记录」2026-12-22 条目。
-- [~] 配置下发与同步
-  - 已实现（代码完成、验收返工、未部署）：配置项绑定与目标主机/分组展开、渲染 → 备份 → 临时文件 → 原子替换 → 校验/reload、预览确认（乐观锁）、失败自动回滚、手工回滚、执行历史与每主机结果；后端 `models/ops_config_binding.go`、`ops_config_deploy_task.go`、`ops_config_deploy_host.go`、`services/configmgmt/{binding_service,deploy_service,deploy_host,target_service,remote,commands}.go`；前端 `ops-go-ui/src/views/config/binding/`、`src/views/config/deploy/`。
-  - 返工项（2026-12-22 已修复，待复验）：【高】下发/回滚 `output`/`error` 未做敏感值掩码；手工回滚未复核操作人主机授权与凭证；【阻断】`models/pgdialect.go` 对无宽度 `longtext/mediumtext` 未映射为 `text`，PG 重启迁移会失败。详见 `docs/pending-work.md` 第 2 节与本文件「缺陷修复记录」2026-12-22 条目。
+- [x] Ansible Playbook 集成（已有批量执行基础，可对接 Ansible）
+  - 已实现（2026-12-22 部署完成）：Playbook 与不可变版本、发布/回滚、执行预览/执行/取消、`output_truncated` 与超时、依赖检测降级（设计见 `docs/config-management-design.md`）；后端 `models/ops_ansible_{playbook,playbook_version,run}.go`、`services/configmgmt/ansible_service.go`、`ansible_exec.go`、`ansible_proc_*.go`、`controllers/configmgmt/`、`routers/config_router.go`、`services/configmgmt/menu_seed.go`；前端 `ops-go-ui/src/views/config/ansible/`（含 `PlaybookEditor.vue`、`AnsibleExecuteDialog.vue`）、`src/api/config/index.ts`、`src/types/views.d.ts`。
+  - 返工项（2026-12-22 已修复并部署）：执行详情缺 `targetCount`；`output_truncated` 恒 0（`LimitedBuffer` 截断标记失效）；取消与 finish 竞态；版本抽屉查看/对比按钮缺权限。详见 `docs/pending-work.md` 第 2 节与本文件「缺陷修复记录」2026-12-22 条目。
+- [x] 配置文件模板管理（Jinja2 模板渲染）
+  - 已实现（2026-12-22 部署完成）：模板 CRUD、变量定义与类型校验、渲染预览、模板版本与内容/变量 diff、发布；变量集 CRUD/启停与敏感值加密（`models/ops_config_template*.go`、`ops_config_var_set.go`、`services/configmgmt/{template_service,varset_service,render,variables,diff}.go`）；前端 `ops-go-ui/src/views/config/template/`、`src/views/config/variable/`。
+  - 返工项（2026-12-22 已修复并部署）：变量集敏感开关切换后 `hasValue` 未重置导致提示与实际保存不一致。详见 `docs/pending-work.md` 第 2 节与本文件「缺陷修复记录」2026-12-22 条目。
+- [x] 配置版本控制与对比
+  - 已实现（2026-12-22 部署完成）：版本号/发布/回滚变更记录、内容行级 diff 与变量定义 diff、配置项列表返回模板版本信息（返工中）；后端 `models/ops_config_template_version.go`、`ops_config_template_change.go`、`services/configmgmt/{template_service,diff}.go`；前端 `ops-go-ui/src/views/config/components/DiffView.vue`、`TemplateEditor.vue`/`PlaybookEditor.vue` 版本抽屉。
+  - 返工项（2026-12-22 已修复并部署）：`BindingRow` 缺 `templateVersionNo`/`templateEnabled`；配置项列表区分「已停用/未发布」待前端同步。详见 `docs/pending-work.md` 第 2 节与本文件「缺陷修复记录」2026-12-22 条目。
+- [x] 配置下发与同步
+  - 已实现（2026-12-22 部署完成）：配置项绑定与目标主机/分组展开、渲染 → 备份 → 临时文件 → 原子替换 → 校验/reload、预览确认（乐观锁）、失败自动回滚、手工回滚、执行历史与每主机结果；后端 `models/ops_config_binding.go`、`ops_config_deploy_task.go`、`ops_config_deploy_host.go`、`services/configmgmt/{binding_service,deploy_service,deploy_host,target_service,remote,commands}.go`；前端 `ops-go-ui/src/views/config/binding/`、`src/views/config/deploy/`。
+  - 返工项（2026-12-22 已修复并部署）：【高】下发/回滚 `output`/`error` 未做敏感值掩码；手工回滚未复核操作人主机授权与凭证；【阻断】`models/pgdialect.go` 对无宽度 `longtext/mediumtext` 未映射为 `text`，PG 重启迁移会失败。详见 `docs/pending-work.md` 第 2 节与本文件「缺陷修复记录」2026-12-22 条目。
 
 ### 6. 资产管理 (CMDB)（已实现，自动发现除外）
 
@@ -291,7 +291,7 @@
 >
 > 进度更新（2026-10-20）：通知渠道扩展已完成（邮件/钉钉/企业微信/飞书，后端 `services/monitor/robot|mail/` + 前端渠道页按类型渲染，单测通过；机器人真机验证与邮件配置待生产接入）。第一阶段仅剩 **告警增强**（多条件组合、告警升级策略）一项监控侧缺口。（2026-12-01 补记：多条件组合告警已完成，升级策略仍决定暂不实施。）
 >
-> 数据库初始化：`ops-go/sql/ops-go.sql` 为从运行库导出的全量 DDL（40 张表，含 CREATE DATABASE，供全新环境一键执行；含 DROP TABLE，勿在已有数据环境执行）。表结构变更后用 `cd ops-go && go run ./cmd/sqldump > sql/ops-go.sql` 重新生成（工具在 `ops-go/cmd/sqldump/`）；但 cmd/sqldump 只认 MySQL DSN，线上已切 PG，所以 PG 侧用 `go run ./cmd/pgdump -pg "<PG DSN>" > sql/ops-go-pg.sql` 重生成，MySQL 快照的新表需手写补入。（2026-12-01 待办：`sql/ops-go-pg.sql` 尚未包含组合告警新增的 `ops_monitor_group_rule` 表与 `ops_monitor_alert_event.group_rule_id` 列，需连运行库重生成 PG 快照；全新环境靠应用启动 AutoMigrate 建表不受影响。**2026-12-22 核对已解决**：PG 快照已含 `ops_monitor_group_rule` 与 `group_rule_id`，并已同步工单 7 表与配置管理 10 表，当前 PG 68 表 / MySQL 58 表；配置管理 10 表线上尚未建，须先修复 `models/pgdialect.go` 的 `longtext` 映射再重启迁移，详见 `docs/pending-work.md`。）
+> 数据库初始化：`ops-go/sql/ops-go.sql` 为从运行库导出的全量 DDL（40 张表，含 CREATE DATABASE，供全新环境一键执行；含 DROP TABLE，勿在已有数据环境执行）。表结构变更后用 `cd ops-go && go run ./cmd/sqldump > sql/ops-go.sql` 重新生成（工具在 `ops-go/cmd/sqldump/`）；但 cmd/sqldump 只认 MySQL DSN，线上已切 PG，所以 PG 侧用 `go run ./cmd/pgdump -pg "<PG DSN>" > sql/ops-go-pg.sql` 重生成，MySQL 快照的新表需手写补入。（2026-12-01 待办：`sql/ops-go-pg.sql` 尚未包含组合告警新增的 `ops_monitor_group_rule` 表与 `ops_monitor_alert_event.group_rule_id` 列，需连运行库重生成 PG 快照；全新环境靠应用启动 AutoMigrate 建表不受影响。**2026-12-22 核对已解决**：PG 快照已含 `ops_monitor_group_rule` 与 `group_rule_id`，并已同步工单 7 表与配置管理 10 表，当前 PG 68 表 / MySQL 58 表；`models/pgdialect.go` 的 `longtext` 映射已修复，2026-12-22 重启后线上 AutoMigrate 已建配置管理 10 表、PG 达 68 表，详见 `docs/pending-work.md`。）
 >
 > 运维配套（2026-10-22）：运行日志 `ops-go/logs/ops-go.log` 已改为按天切割，配置模板 `ops-go/deploy/logrotate-ops-go`（安装到 `/etc/logrotate.d/ops-go`，由 logrotate.timer 每天 00:00 触发）。因服务是 `nohup >> ops-go.log` 启动、进程持有同一 fd，必须使用 `copytruncate`；保留 30 份，历史文件为 `ops-go.log-YYYYMMDD`，次日自动 gzip。已于运行中的进程上强制验证一次：切割后新日志仍写入同一文件。
 
@@ -317,7 +317,7 @@
 
 ### 配置管理验收返工修复（2026-12-22）
 
-**背景**：配置管理代码完成但 QA 验收结论「需返工」；额度恢复后按 `docs/pending-work.md` 第 2 节修复 7 项后端 + 4 项前端问题。以下为代码层修复明细；**尚未部署、尚未复验**，第 5 节四项仍标 `[~]`。
+**背景**：配置管理代码完成但 QA 验收结论「需返工」；额度恢复后按 `docs/pending-work.md` 第 2 节修复 7 项后端 + 4 项前端问题。以下为修复明细；**2026-12-22 已完成部署**（后端重启建表、前端发布、接口冒烟通过），按用户决定跳过测试工程师复验，第 5 节四项已标 `[x]`（真实 SSH/Ansible 端到端仍待真人复验）。
 
 **后端修复**：
 
