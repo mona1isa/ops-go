@@ -2,7 +2,7 @@
 
 ## 项目简介
 
-Ops-Go 是一个基于 Go 语言（Gin + GORM）开发的企业级运维管理系统，提供主机管理、SSH 堡垒机、Web Terminal、会话录像与审计、批量任务执行、监控告警（含多条件组合告警）、日志中心、CMDB 资产管理（含自动发现）、数据库运维（实例 / SQL 查询 / 备份 / 监控）等功能。系统采用前后端分离架构（Vue 3 + TypeScript + Vite + Element Plus），数据层支持 MySQL / PostgreSQL，缓存使用 Redis，可观测性数据写入 Prometheus 与 Loki；支持多种认证方式（密码 / 密钥 / MFA）和基于 Casbin 的细粒度权限控制。
+Ops-Go 是一个基于 Go 语言（Gin + GORM）开发的企业级运维管理系统，提供主机管理、SSH 堡垒机、Web Terminal、会话录像与审计（含命令级检索）、批量任务执行、监控告警（含多条件组合告警）、日志中心、CMDB 资产管理（含自动发现）、数据库运维（实例 / SQL 查询 / 备份 / 监控）、配置管理（模板渲染 / 版本对比 / 配置下发 / Ansible Playbook）与工单审批流程等功能。系统采用前后端分离架构（Vue 3 + TypeScript + Vite + Element Plus），数据层支持 MySQL / PostgreSQL，缓存使用 Redis，可观测性数据写入 Prometheus 与 Loki；支持多种认证方式（密码 / 密钥 / MFA）和基于 Casbin 的细粒度权限控制。
 
 ### 核心特性
 
@@ -14,6 +14,8 @@ Ops-Go 是一个基于 Go 语言（Gin + GORM）开发的企业级运维管理�
 - 📗 **日志中心** - 复用堡垒机 SSH 通道增量拉取远程日志（目标机零 Agent）写入 Loki，提供类 Kibana 检索界面（多关键字高亮、时间分布直方图、实时 tail、上下文查看、CSV 导出）与日志告警规则，告警事件与通知链路复用监控模块
 - 🗂️ **CMDB 资产管理** - 六类资产模型台账、生命周期流转、标签管理、ECharts 关系拓扑图、IP 网段管理（IPAM）；支持 SSH 指纹 / 网段 ICMP+端口 / SNMP 三种自动发现（结果仅预览，确认后导入）
 - 🗄️ **数据库运维** - MySQL/PostgreSQL/Redis 实例管理与连通性测试、只读优先的 SQL 查询平台（LIMIT 1000 行钳制、写操作双重授权、全量审计）、逻辑备份与定时调度、连接数/QPS/慢查询/主从复制监控趋势
+- ⚙️ **配置管理** - Jinja2 风格模板渲染（含敏感变量加密与掩码）、不可变版本与内容/变量 diff、配置项绑定、预览→确认→执行（备份/原子替换/校验/reload/失败自动回滚）与手工回滚；Ansible Playbook 执行（check 模式、超时/取消、输出掩码与 PLAY RECAP 摘要）
+- 📋 **工单审批流程** - 申请→审批→执行→确认→关闭状态机，多级串行审批（按用户/角色、或签、自审开关）、内置四类工单类型、SLA 超时统计与趋势报表
 - ⚙️ **批量任务执行** - 脚本库、任务模板与可视化编排，支持命令/脚本/文件分发五种执行方式
 - 👥 **权限管理** - 基于 Casbin 的 RBAC 权限控制，支持细粒度资源授权
 - 🔑 **凭证管理** - 支持密码和密钥两种认证方式，凭证加密存储
@@ -331,11 +333,41 @@ Ops-Go 是一个基于 Go 语言（Gin + GORM）开发的企业级运维管理�
 - SNMP v2c：gosnmp 查询 sysDescr / sysName / sysObjectID 推测资产类型，community 全程掩码下发
 - 后台任务 + 前端轮询；发现结果**仅预览不自动入库**，用户确认后导入 CMDB（复用查重与变更日志）
 
+### 38. 配置管理
+- 配置模板：Jinja2 风格 `{{ 变量 }}` 占位 + 6 个过滤器、变量定义与类型校验、受限渲染预览（展示变量来源与默认值）；敏感变量仅在变量集加密存储，渲染/快照/输出全程掩码
+- 模板版本：不可变版本、发布/回滚（按版本号自动判定）、内容行级 diff 与变量定义 diff、变更记录
+- 配置项：绑定模板与变量集、目标主机/分组展开、远程路径/权限/属主、校验与重载命令配置
+- 配置下发：预览（逐主机渲染 + 授权/凭证校验 + 哈希 + 命令步骤，不产生远端变更）→ 确认（CAS 抢锁 + 重渲染哈希比对防 TOCTOU）→ 异步执行（备份 → stdin 写临时文件 → chmod/chown → 原子替换 → 校验/reload → 失败自动回滚 → 备份轮转）
+- 手工回滚：每任务仅一次，回滚前复核当前操作人主机授权与凭证；下发/回滚输出写库前统一掩码
+- Ansible Playbook：Playbook 与不可变版本、发布/回滚、YAML 校验、执行预览（inventory/extraVars 临时目录隔离，进程组杀）；check 模式、超时、取消、输出限制与敏感掩码、PLAY RECAP 摘要；控制节点未安装 ansible 时给出清晰降级提示
+- 48 条菜单/按钮种子、47 个静态 POST 接口（详见 `docs/config-management-design.md`）
+
+### 39. 工单审批流程
+- 流程引擎：申请→审批→执行→确认→关闭，状态机覆盖 draft/pending/approving/approved/rejected/executing/completed/closed/cancelled
+- 多级串行审批：按用户/角色指定审批人、或签、自审开关；驳回/撤回/取消、评论与时间线
+- 工单类型：内置权限申请/资源申请/故障处理/变更申请四类 + 自定义类型，CRUD/启停；`code` 创建后不可修改
+- SLA 管理：类型 `sla_hours`（上限 8760 小时）在提交时写入 `due_at`，列表/详情返回超时标记与「仅看超时」筛选
+- 统计报表：状态/类型分布、平均审批/处理时长、超时数量与按天趋势（窗口上限 366 天）；设计口径见 `docs/ticket-workflow-design.md`
+
+### 40. 会话录像命令检索
+- 解析 asciinema v2 `.cast` 事件流，还原用户输入命令行（回车成行、退格删除、ANSI 转义剔除）
+- `GET /api/session-record/search-commands`：按用户/实例/时间过滤的已完成会话中检索命令关键字，结果上限 500 条
+
+### 41. 审计数据与批量操作增强
+- 审计表保留期清理：`sys_log`、`ops_command_block_log`、`ops_db_query_log`、`ops_monitor_alert_event`、`ops_monitor_notify_log` 统一按 `AUDIT_LOG_RETENTION_DAYS`（默认 180 天，0 永久保留）分批清理，PG/MySQL 通用
+- 主机批量调整分组 / 批量绑定凭证：复用 `/api/group/instance/ops` 与 `/api/instance/key/bind-instances`
+- 监控采集脚本新增 Windows 分支（Git Bash / MSYS2 / Cygwin 下经 `powershell.exe` 采集）
+
 ---
 
 ## 未来规划
 
-> 当前迭代重点：可观测性链路（指标 + 日志 + 告警 + 多渠道通知）已全部闭环；多条件组合告警、数据库运维（实例 + SQL 执行 + 备份 + 监控）、资产自动发现（SSH / 网段 / SNMP）均已交付。升级策略 escalation 已决定暂不实施，后续按下列优先级扩展场景。
+> 当前迭代重点：可观测性链路（指标 + 日志 + 告警 + 多渠道通知）已全部闭环；多条件组合告警、数据库运维（实例 + SQL 执行 + 备份 + 监控）、资产自动发现（SSH / 网段 / SNMP）、配置管理（模板 / 变量 / 下发 / Ansible）、工单审批流程均已交付。升级策略 escalation 已决定暂不实施，后续按下列优先级扩展场景。
+
+### 本轮已闭环（2026-12-22）
+- [x] 配置管理验收返工：下发/回滚敏感值掩码、Ansible 截断标记与取消竞态、模板发布信息、回滚授权复核等 11 项
+- [x] 配置管理与工单上线：后端 68 表、配置管理 48 条菜单种子、工单 33 条菜单种子，前端已发布
+- [x] 第三阶段欠账：审计表保留期清理、录像命令级检索、批量调整分组/绑定凭证、监控采集 Windows 分支
 
 ### 本轮已闭环（2026-12-01）
 - [x] 任务编排/批量执行菜单与按钮权限接线（新增表驱动种子，存量菜单回填 `request_url`，非超管可执行）
@@ -364,11 +396,11 @@ Ops-Go 是一个基于 Go 语言（Gin + GORM）开发的企业级运维管理�
 
 ### 中期规划 (v1.2)
 - [x] 告警增强：多条件组合告警（升级策略 escalation 暂不实施）
-- [ ] 日志与登录日志保留期清理策略（按合规要求配置保留天数）
+- [x] 日志与登录日志保留期清理策略（按合规要求配置保留天数；`LOGIN_LOG_RETENTION_DAYS` / `AUDIT_LOG_RETENTION_DAYS`，默认 180 天）
 - [ ] 日志采集增强：容器标准输出 / systemd journal 来源、更多级别解析规则
 - [ ] 主机指标采集扩展（进程、端口、磁盘 IO 明细、自定义指标）
-- [ ] 命令审计规则（正则匹配敏感命令告警）
-- [ ] 操作审批流程
+- [x] 命令审计规则（会话录像命令级检索，见 40；正则匹配敏感命令告警仍待办）
+- [x] 操作审批流程（工单审批流程，见 39）
 - [ ] 定时任务 / Cron 作业调度
 - [ ] 录像对象存储（OSS/S3）
 - [ ] RDP/VNC 协议支持
@@ -378,9 +410,9 @@ Ops-Go 是一个基于 Go 语言（Gin + GORM）开发的企业级运维管理�
 ### 长期规划 (v2.0)
 - [ ] 容器与 Kubernetes 集群管理（Docker 主机、Node/Pod/Deployment 查看与管理、kubectl Web Terminal、Helm）
 - [ ] CI/CD 发布管理（流水线对接、灰度/蓝绿、制品与回滚）
-- [ ] 配置管理（Ansible Playbook 集成、模板渲染、配置版本对比与下发）
+- [x] 配置管理（Ansible Playbook 集成、模板渲染、配置版本对比与下发）
 - [x] 数据库运维（实例管理、SQL 执行与审核、备份恢复、数据库监控）
-- [ ] 操作工单系统（申请-审批-执行闭环、SLA 与报表）
+- [x] 操作工单系统（申请-审批-执行闭环、SLA 与报表）
 - [ ] 云资源管理（多云纳管、资源同步到 CMDB、费用分析）
 - [ ] 网络与证书管理（网络设备、网络拓扑、DNS/CDN；SSL 证书到期监控与 ACME 自动续签已完成，见 26.1）
 - [ ] 通知中心与报表分析（站内消息、消息模板、运维/成本报表、PDF/Excel 导出）
@@ -478,13 +510,18 @@ git clone https://github.com/mona1isa/ops-go-ui.git
 
 ### 2. 数据库准备
 
-方式一：一键执行初始化 DDL（推荐，含全部 39 张表的建表语句）
+方式一：一键执行初始化 DDL（推荐，含全部表的建表语句）
 
 ```bash
-# sql/ops-go.sql 由 ops-go/cmd/sqldump 从运行库导出，含 CREATE DATABASE + DROP TABLE IF EXISTS + CREATE TABLE
-# 仅适用于全新环境；已有数据的环境请勿直接执行
+# MySQL：sql/ops-go.sql 由 ops-go/cmd/sqldump 从运行库导出（58 张表），
+#        含 CREATE DATABASE + DROP TABLE IF EXISTS + CREATE TABLE，仅适用于全新环境
 mysql -u<user> -p < sql/ops-go.sql
+
+# PostgreSQL：sql/ops-go-pg.sql 由 ops-go/cmd/pgdump 从运行库导出（68 张表）
+psql "$DB_DSN" -f sql/ops-go-pg.sql
 ```
+
+> 已有数据的环境请勿直接执行上述 DDL（含 DROP TABLE）；表结构变更后用 `cmd/sqldump` / `cmd/pgdump` 重新生成快照。全新环境也可跳过 DDL，交由应用启动时的 AutoMigrate 建表。
 
 方式二：手工建库，交由应用启动时 GORM AutoMigrate 自动建表
 
@@ -548,6 +585,14 @@ MFA_REQUIRED=false
 # 会话录像保留天数（超期由后台清理协程删除）
 RECORDING_RETENTION_DAYS=30
 
+# 审计日志保留天数（sys_log / 高危指令拦截 / SQL 审计 / 告警事件 / 通知记录，
+# 默认 180 天；0 或负数表示永久保留）
+AUDIT_LOG_RETENTION_DAYS=180
+
+# 配置管理 / Ansible（可选）
+# ANSIBLE_PLAYBOOK_BIN=                        # ansible-playbook 可执行文件路径，未设置时从 PATH 查找
+# CONFIG_TMP_DIR=                              # Ansible 临时目录根路径，默认系统临时目录
+
 # 监控告警（可选，未配置时使用默认地址）
 PROMETHEUS_URL=http://localhost:9090      # 面板查询与告警评估数据源
 PUSHGATEWAY_URL=http://localhost:9091     # 采集结果写入端
@@ -598,12 +643,16 @@ go build -o ops-go
 | 后台任务 | 默认间隔 | 说明 |
 |----------|----------|------|
 | 主机健康检查 | - | 纳管主机在线状态探测 |
-| 会话录像清理 | - | 按 `RECORDING_RETENTION_DAYS` 清理过期录像 |
+| 会话录像清理 | 24h | 按 `RECORDING_RETENTION_DAYS` 清理过期录像 |
+| 登录日志清理 | 24h | 按 `LOGIN_LOG_RETENTION_DAYS` 清理过期登录日志 |
+| 审计日志清理 | 24h | 按 `AUDIT_LOG_RETENTION_DAYS` 清理 5 张审计表 |
 | 主机指标采集 | 60s | SSH 下发采集脚本 → Pushgateway → Prometheus |
 | 指标告警评估 | 30s | 规则评估、事件收敛与 Webhook 通知 |
 | 日志采集 | 15s | SSH 增量拉取 → Loki，并发上限 5 |
 | 日志告警评估 | 60s | 窗口条数阈值评估，事件与监控共享同一张表 |
-| 菜单种子 | 启动时 | 自动写入监控告警、CMDB、日志中心、任务编排、高危指令等菜单与按钮权限（Casbin） |
+| 数据库监控采集 | 5m | 连接数/QPS/慢查询/主从延迟趋势落库 |
+| 数据库备份调度 | 5m | 按策略执行逻辑备份与过期清理 |
+| 菜单种子 | 启动时 | 自动写入监控告警、CMDB、日志中心、任务编排、高危指令、配置管理、工单等菜单与按钮权限（Casbin） |
 
 
 ### 5. 前端配置
@@ -778,7 +827,8 @@ ops-go/
 ├── cmd/                  # 命令行工具
 │   ├── bastion/
 │   │   └── hostkey.pem   # SSH 主机密钥
-│   └── sqldump/          # 从运行库导出全量 DDL（go run ./cmd/sqldump > sql/ops-go.sql）
+│   ├── sqldump/          # 从运行库导出 MySQL 全量 DDL（go run ./cmd/sqldump > sql/ops-go.sql）
+│   └── pgdump/           # 从运行库导出 PostgreSQL 全量 DDL（go run ./cmd/pgdump -pg "<DSN>" > sql/ops-go-pg.sql）
 ├── config/               # 配置文件（Redis/Casbin 模型与策略）
 ├── controllers/          # 控制器层
 │   ├── instance/         # 实例相关接口（主机、凭证、终端、SFTP、脚本、任务、会话等）
@@ -786,6 +836,10 @@ ops-go/
 │   ├── monitor/          # 监控接口（采集目标、告警规则、事件、通知渠道、指标查询）
 │   ├── logs/             # 日志中心接口（检索/直方图/上下文、采集源、日志告警、登录日志、操作审计）
 │   ├── cmdb/             # CMDB 接口（资产、标签、关系、网段）
+│   ├── configmgmt/       # 配置管理接口（模板/变量集/配置项/Playbook/下发/Ansible）
+│   │   └── api/          # 请求/响应 DTO
+│   ├── ticket/           # 工单接口（类型/流程/实例/审批/统计）
+│   │   └── api/          # 请求/响应 DTO
 │   └── system/           # 系统相关接口（用户、角色、菜单、部门、日志等）
 │       └── api/          # 请求/响应 DTO
 ├── data/                 # 内置数据文件（ip2region.xdb IP 归属地库）
@@ -807,8 +861,10 @@ ops-go/
 │   ├── logs/             # 日志中心服务（采集源、检索、日志告警、登录日志、操作审计、菜单种子）
 │   │   └── datasource/   # Loki 客户端、LogQL 构建、tail.sh 脚本与输出解析
 │   ├── cmdb/             # CMDB 服务（资产、标签、关系拓扑、IPAM、菜单种子）
+│   ├── configmgmt/       # 配置管理服务（模板渲染、变量/敏感掩码、下发/回滚状态机、Ansible、菜单种子）
+│   ├── ticket/           # 工单服务（流程引擎、审批、SLA、统计、菜单种子）
 │   └── system/           # 系统服务（用户、角色、菜单、部门、日志等）
-├── sql/                  # 数据库初始化 DDL（ops-go.sql，一键建库建表）
+├── sql/                  # 数据库初始化 DDL（ops-go.sql 为 MySQL 58 表 / ops-go-pg.sql 为 PG 68 表）
 ├── utils/                # 工具函数（RSA 加密、SFTP 客户端、ip2region 归属地查询等）
 ├── .env                  # 环境变量配置
 ├── go.mod                # Go 模块定义
@@ -959,6 +1015,9 @@ exit     # 退出
 | 日志告警 | `/api/logs/alert/*` | 规则管理、静默、试算、告警事件 |
 | 登录日志 | `/api/logs/login/*` | 登录日志与行为分析 |
 | 操作审计 | `/api/logs/audit/*` | 操作留痕查询与审计分析 |
+| 录像命令检索 | `/api/session-record/search-commands` | 解析 `.cast` 检索会话命令 |
+| 配置管理 | `/api/config/*` | 模板/变量集/配置项/Playbook 管理、版本、下发/回滚、Ansible 执行（47 个 POST） |
+| 工单 | `/api/ticket/*` | 工单类型/流程/实例 CRUD、审批流转、评论、统计（32 个 POST） |
 
 ---
 
