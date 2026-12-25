@@ -100,7 +100,7 @@ func (my *MyInstance) GetMyInstance() (map[string]any, error) {
 
 		// 分页查询主机信息
 		var pageInstances []*models.OpsInstance
-		db := models.DB.Where("id IN (?) AND status = ? AND del_flag = ?", authInstanceIds, 1, "0")
+		db := models.DB.Where("id IN (?) AND status = ? AND del_flag = ?", authInstanceIds, "1", "0")
 		if my.Name != "" {
 			db = db.Where("name like ?", "%"+my.Name+"%")
 		}
@@ -110,7 +110,7 @@ func (my *MyInstance) GetMyInstance() (map[string]any, error) {
 		}
 		// 查询总数
 		var total int64
-		countDb := models.DB.Model(&models.OpsInstance{}).Where("id IN (?) AND status = ? AND del_flag = ?", authInstanceIds, 1, "0")
+		countDb := models.DB.Model(&models.OpsInstance{}).Where("id IN (?) AND status = ? AND del_flag = ?", authInstanceIds, "1", "0")
 		if my.Name != "" {
 			countDb = countDb.Where("name like ?", "%"+my.Name+"%")
 		}

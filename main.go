@@ -60,6 +60,8 @@ func main() {
 	// 初始化配置管理菜单与按钮权限，并恢复上次进程遗留的执行中任务，必须在 SyncRolePolicies 之前
 	configService.InitConfigMenu()
 	configService.RecoverInterruptedTasks()
+	// 修正首页统计接口 URL 并补齐页面加载必需的基础接口权限菜单，必须在 SyncRolePolicies 之前
+	systemService.InitBaseApiMenus()
 	// 按 sys_role_menu 补齐各角色的 Casbin 策略，使种子新增的菜单/按钮对非超管角色立即可用
 	systemService.SyncRolePolicies()
 	// 启动日志采集服务（SSH 增量拉取 → Loki）
