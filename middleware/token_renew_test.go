@@ -1,7 +1,9 @@
 package middleware
 
 import (
+	"encoding/base64"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,7 +47,7 @@ func newTestClaims(tokenStr string, issuedAt, expiresAt time.Time) *CustomClaims
 			IssuedAt:  issuedAt.Unix(),
 			ExpiresAt: expiresAt.Unix(),
 			Issuer:    issuer,
-			Subject:   secret,
+			Subject:   "1",
 		},
 	}
 }
@@ -189,5 +191,46 @@ func TestMaybeRenewTokenConcurrentOnlyOnce(t *testing.T) {
 	}
 	if renewCount != 1 {
 		t.Errorf("并发/连续续期应只生效一次，实际 %d 次", renewCount)
+	}
+}
+
+// TestGenerateJWTDoesNotLeakSecret 回归验证：JWT payload 中绝不能出现签名密钥本身
+func TestGenerateJWTDoesNotLeakSecret(t *testing.T) {
+	setupRenewTest(t)
+	tokenStr := "random-token"
+	expiresAt := time.Now().Add(TokenTTL)
+	models.DB.Create(&models.SysUserToken{UserId: 1, Token: tokenStr, ExpireAt: expiresAt})
+
+	jwtStr, err := GenerateJWT(expiresAt.Unix(), tokenStr, "1", "1", "tester")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := strings.Split(jwtStr, ".")
+	if len(parts) != 3 {
+		t.Fatal("JWT 格式异常")
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(payload), secret) {
+		t.Fatalf("JWT payload 泄露签名密钥: %s", payload)
+	}
+
+	claims, err := ValidateToken(jwtStr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renewed, err := GenerateRenewedJWT(claims, time.Now().Add(TokenTTL).Unix())
+	if err != nil {
+		t.Fatal(err)
+	}
+	renewedParts := strings.Split(renewed, ".")
+	renewedPayload, err := base64.RawURLEncoding.DecodeString(renewedParts[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(renewedPayload), secret) {
+		t.Fatalf("续期 JWT payload 泄露签名密钥: %s", renewedPayload)
 	}
 }

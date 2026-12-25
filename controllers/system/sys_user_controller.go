@@ -229,6 +229,10 @@ func (s *SysUserController) UpdatePassword(ctx *gin.Context) {
 		return
 	}
 
+	// 只允许修改当前登录用户自己的密码，防止通过 id 越权操作
+	userRequest.Id, _ = strconv.Atoi(s.GetUserId(ctx))
+	userRequest.UpdateBy = s.GetUserId(ctx)
+
 	service := system.UserService{}
 	if err := service.UpdatePassword(userRequest); err != nil {
 		s.Failure(ctx, http.StatusBadRequest, err.Error())

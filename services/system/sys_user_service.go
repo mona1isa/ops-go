@@ -293,7 +293,6 @@ func (s *UserService) UpdatePassword(request api.UpdatePasswordRequest) error {
 	}
 
 	if string(newPassword) != string(confirmPassword) {
-		log.Printf("两次密码不一致 %s, %s\n", newPassword, confirmPassword)
 		return errors.New("两次密码不一致")
 	}
 
@@ -308,6 +307,11 @@ func (s *UserService) UpdatePassword(request api.UpdatePasswordRequest) error {
 	updateUser.UpdateBy = request.UpdateBy
 	if err := models.DB.Model(&models.SysUser{}).Where("id = ?", id).UpdateColumns(&updateUser).Error; err != nil {
 		log.Println("更新用户失败：", err)
+		return err
+	}
+	// 改密后使该用户所有会话失效，避免旧凭证继续访问
+	if err := models.DB.Where("user_id = ?", id).Delete(&models.SysUserToken{}).Error; err != nil {
+		log.Printf("清除用户 %d 会话失败: %v", id, err)
 	}
 	return nil
 }

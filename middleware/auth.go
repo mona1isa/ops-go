@@ -112,7 +112,7 @@ func GenerateJWT(expirationTime int64, token, userId, deptId, username string) (
 			ExpiresAt: expirationTime,
 			IssuedAt:  time.Now().Unix(),
 			Issuer:    issuer,
-			Subject:   secret,
+			Subject:   userId,
 		},
 	}
 
@@ -138,7 +138,7 @@ func GenerateRenewedJWT(claims *CustomClaims, expiresAt int64) (string, error) {
 			ExpiresAt: expiresAt,
 			IssuedAt:  claims.IssuedAt, // 保留首次签发时间
 			Issuer:    issuer,
-			Subject:   secret,
+			Subject:   claims.Subject,
 		},
 	}
 	jwtToken := jwt.NewWithClaims(jwt.SigningMethodHS256, newClaims)
