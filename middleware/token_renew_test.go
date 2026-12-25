@@ -194,6 +194,28 @@ func TestMaybeRenewTokenConcurrentOnlyOnce(t *testing.T) {
 	}
 }
 
+func TestAuthenticatedOnlyPathsIncludeSelfService(t *testing.T) {
+	for _, p := range []string{
+		"/api/user/mfa/status",
+		"/api/user/mfa/bind/start",
+		"/api/user/mfa/bind/confirm",
+		"/api/user/mfa/unbind",
+		"/api/user/updatePassword",
+		"/api/user/updatePersonalInfo",
+	} {
+		found := false
+		for _, allowed := range AuthenticatedOnlyPaths {
+			if allowed == p {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("个人自助接口 %s 应位于 AuthenticatedOnlyPaths，否则非超管角色会 403", p)
+		}
+	}
+}
+
 // TestGenerateJWTDoesNotLeakSecret 回归验证：JWT payload 中绝不能出现签名密钥本身
 func TestGenerateJWTDoesNotLeakSecret(t *testing.T) {
 	setupRenewTest(t)

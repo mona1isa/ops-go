@@ -48,6 +48,13 @@ var PublicPaths = []string{
 // 这些接口本身已按当前登录用户身份过滤数据，不会越权返回其他用户的数据
 var AuthenticatedOnlyPaths = []string{
 	"/api/instance/myGroupTree",
+	// 个人自助接口：只作用于当前登录用户，不依赖角色菜单授权
+	"/api/user/mfa/status",
+	"/api/user/mfa/bind/start",
+	"/api/user/mfa/bind/confirm",
+	"/api/user/mfa/unbind",
+	"/api/user/updatePassword",
+	"/api/user/updatePersonalInfo",
 }
 
 // IsPublicPath 检查路径是否为公开路径（无需认证）
